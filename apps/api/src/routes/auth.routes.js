@@ -12,6 +12,8 @@ import { PasswordReset } from '../models/PasswordReset.js';
 import { hashToken, newResetToken, resetEmail, workplaceIdEmail, resetExpiry, RESET_MINUTES } from '../utils/passwordReset.js';
 import { mailConfigured, sendMail } from '../utils/mailer.js';
 import { isPlatformAdmin } from '../middleware/platformAdmin.js';
+import { EmailToken } from '../models/EmailToken.js';
+import { sendLink } from '../services/emailToken.service.js';
 import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
 
 const router = Router();
@@ -51,6 +53,8 @@ router.post(
     let slug = slugify(organizationName);
     if (await Organization.exists({ slug })) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
 
+    // With email set up, the owner must confirm the address before the workplace can be used. Without it, sign-up works as before.
+    const mustVerify = mailConfigured(env.mail);
     const org = await Organization.create({ name: organizationName, slug, timezone, type });
     const user = await User.create({
       organization: org._id,
@@ -58,8 +62,20 @@ router.post(
       email,
       staffId: 'OWNER-001',
       role: 'owner',
+      emailUnverified: mustVerify,
       passwordHash: await bcrypt.hash(password, 12),
     });
+    if (mustVerify) {
+      try {
+        await sendLink({ user, org, purpose: 'verify' });
+      } catch (e) {
+        console.error('Verification email failed:', e.message);
+        await User.deleteOne({ _id: user._id });
+        await Organization.deleteOne({ _id: org._id });
+        throw new HttpError(502, 'We could not send the confirmation email. Check the address and try again.');
+      }
+      return res.status(201).json({ verifyEmail: true, email: user.email, workplaceId: org.slug });
+    }
     res.status(201).json({ token: signToken(user), user: publicUser(user), organization: org });
   })
 );
@@ -81,6 +97,8 @@ router.post(
     if (!user || !user.active || user.role === 'student' || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new HttpError(401, 'Invalid workplace, email or password');
     }
+    // Checked after the password, so this message is only ever shown to someone who knows it.
+    if (user.emailUnverified) throw new HttpError(403, 'Your email is not confirmed yet. Open the link we emailed you, or ask for a new one.', { code: 'EMAIL_UNVERIFIED' });
     res.json({ token: signToken(user), user: publicUser(user), organization: org });
   })
 );
@@ -144,6 +162,64 @@ router.post(
   })
 );
 
+// Confirms an email address from the link. The same answer is given for a wrong, used or expired link.
+router.post(
+  '/verify-email',
+  resetLimiter,
+  validate(z.object({ token: z.string().min(20).max(200) })),
+  asyncHandler(async (req, res) => {
+    const row = await EmailToken.findOne({ tokenHash: hashToken(req.body.token), purpose: 'verify', expiresAt: { $gt: new Date() } });
+    const user = row && (await User.findById(row.user));
+    if (!user) throw new HttpError(400, 'This link is not valid or has expired. Ask for a new one.');
+    user.emailUnverified = false;
+    await user.save();
+    await EmailToken.deleteMany({ user: user._id });
+    const org = await Organization.findById(user.organization);
+    res.json({ message: 'Email confirmed. You can sign in now.', workplaceId: org?.slug });
+  })
+);
+
+// Sends a fresh confirm link. The answer never says whether the workplace or email exists.
+router.post(
+  '/resend-verification',
+  resetLimiter,
+  validate(z.object({ orgSlug: z.string().min(1), email: z.string().email() })),
+  asyncHandler(async (req, res) => {
+    if (!mailConfigured(env.mail)) throw new HttpError(503, 'Email is not set up yet.');
+    const org = await Organization.findOne({ slug: req.body.orgSlug.toLowerCase() });
+    const user = org && (await User.findOne({ organization: org._id, email: req.body.email.toLowerCase(), active: true, emailUnverified: true }));
+    if (user) {
+      try {
+        // A person who was invited gets the invite again; an owner gets the confirm link.
+        const invited = user.role !== 'owner';
+        await sendLink({ user, org, purpose: invited ? 'invite' : 'verify' });
+      } catch (e) {
+        console.error('Verification email failed:', e.message);
+      }
+    }
+    res.json({ message: 'If that email is waiting to be confirmed, we have sent a new link.' });
+  })
+);
+
+// Staff added by an admin choose their own password from the emailed invite. Opening it also confirms their email.
+router.post(
+  '/accept-invite',
+  resetLimiter,
+  validate(z.object({ token: z.string().min(20).max(200), password: z.string().min(8).max(200) })),
+  asyncHandler(async (req, res) => {
+    const row = await EmailToken.findOne({ tokenHash: hashToken(req.body.token), purpose: 'invite', expiresAt: { $gt: new Date() } });
+    const user = row && (await User.findById(row.user).select('+passwordHash'));
+    if (!user || !user.active) throw new HttpError(400, 'This invitation is not valid or has expired. Ask your admin to send it again.');
+    user.passwordHash = await bcrypt.hash(req.body.password, 12);
+    user.passwordChangedAt = new Date();
+    user.emailUnverified = false;
+    await user.save();
+    await EmailToken.deleteMany({ user: user._id });
+    const org = await Organization.findById(user.organization);
+    res.json({ message: 'Your password is set. You can sign in now.', workplaceId: org?.slug });
+  })
+);
+
 // Step 2: choose a new password with the emailed token. Signs out every other session.
 router.post(
   '/reset-password',
@@ -155,6 +231,7 @@ router.post(
     if (!user || !user.active) throw new HttpError(400, 'This reset link is not valid or has expired. Ask for a new one.');
     user.passwordHash = await bcrypt.hash(req.body.password, 12);
     user.passwordChangedAt = new Date();
+    user.emailUnverified = false; // the reset link went to this inbox
     await user.save();
     await PasswordReset.deleteMany({ user: user._id });
     res.json({ message: 'Password changed. You can sign in now.' });

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import crypto from 'node:crypto';
 import { User } from '../models/User.js';
 import { clearFingerprints } from '../services/employees.service.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
@@ -8,6 +9,10 @@ import { billingGate } from '../middleware/billing.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import { whyCannotEdit } from '../utils/permissions.js';
+import { env } from '../config/env.js';
+import { Organization } from '../models/Organization.js';
+import { mailConfigured } from '../utils/mailer.js';
+import { sendLink } from '../services/emailToken.service.js';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner', 'admin', 'manager'), billingGate);
@@ -19,7 +24,7 @@ const createSchema = z.object({
   phone: z.string().optional(),
   department: z.string().optional(),
   role: z.enum(['admin', 'manager', 'employee']).default('employee'),
-  password: z.string().min(8),
+  password: z.string().min(8).optional(), // leave out to email them an invite so they choose their own
 });
 
 const updateSchema = createSchema.partial().omit({ password: true }).extend({
@@ -43,13 +48,25 @@ router.post(
   asyncHandler(async (req, res) => {
     const { password, role, ...rest } = req.body;
     if (role === 'admin' && req.user.role !== 'owner') throw new HttpError(403, 'Only the owner can create admins');
+    const invite = !password;
+    if (invite && !mailConfigured(env.mail)) throw new HttpError(400, 'Email is not set up yet, so set a temporary password for this person instead.');
+    // An invited person gets an unusable password until they open the link and choose their own.
     const user = await User.create({
       ...rest,
       role,
       organization: req.user.organization,
-      passwordHash: await bcrypt.hash(password, 12),
+      emailUnverified: invite,
+      passwordHash: await bcrypt.hash(password ?? crypto.randomBytes(32).toString('hex'), 12),
     });
-    res.status(201).json({ id: user._id, name: user.name, staffId: user.staffId });
+    let invited = false;
+    if (invite) {
+      try {
+        invited = await sendLink({ user, org: await Organization.findById(req.user.organization), purpose: 'invite', invitedBy: req.user.name });
+      } catch (e) {
+        console.error('Invite email failed:', e.message);
+      }
+    }
+    res.status(201).json({ id: user._id, name: user.name, staffId: user.staffId, invited, inviteFailed: invite && !invited });
   })
 );
 
@@ -65,6 +82,22 @@ router.patch(
     target.set(req.body);
     await target.save();
     res.json(target);
+  })
+);
+
+// Sends the invite again to someone who has not accepted it yet.
+router.post(
+  '/:id/resend-invite',
+  requireRole('owner', 'admin'),
+  asyncHandler(async (req, res) => {
+    if (!mailConfigured(env.mail)) throw new HttpError(503, 'Email is not set up yet.');
+    const target = await User.findOne({ _id: req.params.id, organization: req.user.organization, emailUnverified: true });
+    if (!target) throw new HttpError(404, 'This person has already accepted, or was not found');
+    const reason = whyCannotEdit(req.user.role, target);
+    if (reason) throw new HttpError(403, reason);
+    const sent = await sendLink({ user: target, org: await Organization.findById(req.user.organization), purpose: 'invite', invitedBy: req.user.name }).catch(() => null);
+    if (sent === null) throw new HttpError(502, 'We could not send the email. Check the address and try again.');
+    res.json({ message: sent ? `Invitation sent to ${target.email}.` : 'An invitation was sent a moment ago. Wait a minute and try again.' });
   })
 );
 

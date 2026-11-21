@@ -9,6 +9,8 @@ export default function Login() {
   const [form, setForm] = useState({ orgSlug: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [resent, setResent] = useState('');
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -16,15 +18,22 @@ export default function Login() {
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
-    setError('');
+    setError(''); setResent(''); setUnconfirmed(false);
     try {
       signIn(await api('/auth/login', { method: 'POST', body: form, auth: false }));
       navigate('/dashboard');
     } catch (err) {
       setError(err.message);
+      setUnconfirmed(err.details?.code === 'EMAIL_UNVERIFIED');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function resend() {
+    setResent('');
+    try { setResent((await api('/auth/resend-verification', { method: 'POST', body: { orgSlug: form.orgSlug, email: form.email }, auth: false })).message); }
+    catch (err) { setError(err.message); }
   }
 
   return (
@@ -37,6 +46,8 @@ export default function Login() {
         <label>Email<input type="email" value={form.email} onChange={set('email')} required /></label>
         <label>Password<PasswordInput value={form.password} onChange={set('password')} required /></label>
         {error && <p className="error">{error}</p>}
+        {unconfirmed && <p><button type="button" className="btn ghost small" onClick={resend}>Send a new link</button></p>}
+        {resent && <p role="status">{resent}</p>}
         <button className="btn" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <p className="muted"><Link to="/forgot-password">Forgot your password?</Link> · <Link to="/forgot-workplace">Forgot your Workplace ID?</Link></p>
         <p className="muted">New workplace? <Link to="/register">Create one</Link></p>

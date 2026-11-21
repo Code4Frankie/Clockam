@@ -31,6 +31,7 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ['owner', 'admin', 'manager', 'employee', 'student'], default: 'employee' },
     passwordHash: { type: String, required: true, select: false },
     active: { type: Boolean, default: true },
+    emailUnverified: { type: Boolean, default: false }, // true until the person opens the emailed link; accounts made before this existed are not affected
     passwordChangedAt: Date, // sign-in tokens issued before this moment stop working
     webauthnCredentials: [webauthnCredentialSchema],
     scannerLinks: [scannerLinkSchema],

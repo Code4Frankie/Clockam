@@ -28,6 +28,7 @@ import CourseDetail from './pages/CourseDetail.jsx';
 import Billing from './pages/Billing.jsx';
 import AdminWorkplaces from './pages/AdminWorkplaces.jsx';
 import AdminBilling from './pages/AdminBilling.jsx';
+import VerifyEmail from './pages/VerifyEmail.jsx';
 import AdminWorkplace from './pages/AdminWorkplace.jsx';
 import Students from './pages/Students.jsx';
 import Landing from './pages/Landing.jsx';
@@ -53,6 +54,8 @@ export default function App() {
       <Route path="/forgot-workplace" element={<ForgotWorkplace />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/accept-invite" element={<ResetPassword invite />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/register" element={<RegisterOrg />} />
       <Route path="/attend/:sessionId" element={<Attend />} />
       <Route path="/enrol" element={<Enrol />} />

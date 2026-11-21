@@ -9,6 +9,7 @@ import PasswordInput from '../components/PasswordInput.jsx';
 export default function RegisterOrg() {
   const [form, setForm] = useState({ organizationName: '', name: '', email: '', password: '', timezone: 'Africa/Lagos', type: '' });
   const [error, setError] = useState('');
+  const [sent, setSent] = useState(null);
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -17,11 +18,27 @@ export default function RegisterOrg() {
     e.preventDefault();
     setError('');
     try {
-      signIn(await api('/auth/register-org', { method: 'POST', body: form, auth: false }));
+      const r = await api('/auth/register-org', { method: 'POST', body: form, auth: false });
+      if (r.verifyEmail) return setSent(r);
+      signIn(r);
       navigate('/dashboard');
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  if (sent) {
+    return (
+      <div className="auth-page">
+        <div className="card auth-card">
+          <Logo size={150} />
+          <h2>Check your email</h2>
+          <p role="status">We sent a confirmation link to <strong>{sent.email}</strong>. Open it to finish creating your workplace. It expires in 24 hours.</p>
+          <p>Your Workplace ID is <strong>{sent.workplaceId}</strong>. You will type it when you sign in.</p>
+          <p className="muted">No email? Check spam, then <Link to="/login">sign in</Link> to ask for a new link.</p>
+        </div>
+      </div>
+    );
   }
 
   return (

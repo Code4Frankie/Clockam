@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
 import PasswordInput from '../components/PasswordInput.jsx';
 
 const empty = { name: '', email: '', staffId: '', department: '', phone: '', role: 'employee', password: '' };
+const MAIL_HINT = 'Leave blank to email them an invitation so they choose their own password';
 
 export default function Employees() {
   const { user } = useAuth();
@@ -25,7 +26,10 @@ export default function Employees() {
     e.preventDefault();
     setError('');
     try {
-      await api('/employees', { method: 'POST', body: form });
+      const body = { ...form };
+      if (!body.password) delete body.password;
+      const r = await api('/employees', { method: 'POST', body });
+      setNotice(r.invited ? `Invitation sent to ${form.email.trim()}.` : r.inviteFailed ? `Added ${form.name.trim()}, but the invitation email did not send. Use Resend invite.` : `Added ${form.name.trim()}.`);
       setForm(empty);
       load();
     } catch (err) { setError(err.message); }
@@ -33,6 +37,7 @@ export default function Employees() {
 
   const guard = (p) => p.catch((e) => setError(e.message));
   const toggle = (u) => guard(api(`/employees/${u._id}`, { method: 'PATCH', body: { active: !u.active } }).then(load));
+  const resendInvite = (u) => guard(api(`/employees/${u._id}/resend-invite`, { method: 'POST' }).then((r) => setNotice(r.message)));
   const clearPrints = (u) =>
     confirm(`Remove all fingerprints for ${u.name}?`) && guard(api(`/employees/${u._id}/fingerprints`, { method: 'DELETE' }).then(load));
   // The owner can only be changed by themselves, and only the owner can change admins.
@@ -84,7 +89,8 @@ export default function Employees() {
             <option value="manager">Manager</option>
             {user.role === 'owner' && <option value="admin">Admin</option>}
           </select>
-          <PasswordInput minLength={8} placeholder="Temporary password" label="Show password" value={form.password} onChange={set('password')} required />
+          <PasswordInput minLength={8} placeholder="Temporary password (optional)" label="Show password" value={form.password} onChange={set('password')} title={MAIL_HINT} />
+          <small className="muted" style={{ gridColumn: '1 / -1' }}>{MAIL_HINT}, or type a temporary password to give them yourself.</small>
           <button className="btn">Add employee</button>
         </form>
       )}
@@ -96,7 +102,7 @@ export default function Employees() {
           <tbody>
             {list.map((u) => [
               <tr key={u._id} className={u.active ? '' : 'dim'}>
-                <td>{u.name}<br /><small className="muted">{u.email}</small></td>
+                <td>{u.name}<br /><small className="muted">{u.email}</small>{u.emailUnverified && <><br /><small className="warn">Invitation not accepted yet</small>{canManage(u) && <> <button className="btn small ghost" onClick={() => resendInvite(u)}>Resend invite</button></>}</>}</td>
                 <td>{u.staffId}</td><td>{u.department || '—'}</td><td>{u.role}</td>
                 <td>{u.webauthnCredentials.length} phone/PC · {u.scannerLinks.length} scanner</td>
                 <td className="actions">
