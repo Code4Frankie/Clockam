@@ -11,6 +11,7 @@ import Reports from './pages/Reports.jsx';
 import MyFingerprint from './pages/MyFingerprint.jsx';
 import Kiosk from './pages/Kiosk.jsx';
 import AdminSeo from './pages/AdminSeo.jsx';
+import AdminSecurity from './pages/AdminSecurity.jsx';
 import Settings from './pages/Settings.jsx';
 import Corrections from './pages/Corrections.jsx';
 import ForgotWorkplace from './pages/ForgotWorkplace.jsx';
@@ -80,6 +81,7 @@ export default function App() {
         <Route path="/admin/billing" element={<AdminBilling />} />
         <Route path="/admin/workplaces/:id" element={<AdminWorkplace />} />
         <Route path="/admin/seo" element={<AdminSeo />} />
+        <Route path="/admin/security" element={<AdminSecurity />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

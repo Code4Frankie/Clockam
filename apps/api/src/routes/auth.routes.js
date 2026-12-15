@@ -12,6 +12,7 @@ import { PasswordReset } from '../models/PasswordReset.js';
 import { hashToken, newResetToken, resetEmail, workplaceIdEmail, resetExpiry, RESET_MINUTES } from '../utils/passwordReset.js';
 import { mailConfigured, sendMail } from '../utils/mailer.js';
 import { isPlatformAdmin } from '../middleware/platformAdmin.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { EmailToken } from '../models/EmailToken.js';
 import { sendLink } from '../services/emailToken.service.js';
 import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
@@ -44,9 +45,14 @@ const registerOrgSchema = z.object({
   password: z.string().min(8),
 });
 
+// Password guessing is slowed per address. Only failed sign-ins count, so a busy office signing in together is not blocked.
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false });
+const registerLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
+
 // Creates a new workplace and its owner account.
 router.post(
   '/register-org',
+  registerLimiter,
   validate(registerOrgSchema),
   asyncHandler(async (req, res) => {
     const { organizationName, timezone, type, name, email, password } = req.body;
@@ -65,6 +71,7 @@ router.post(
       emailUnverified: mustVerify,
       passwordHash: await bcrypt.hash(password, 12),
     });
+    recordEvent(req, { type: 'org_registered', org: org._id, actor: user._id, detail: `${org.slug} (${type || 'workplace'})` });
     if (mustVerify) {
       try {
         await sendLink({ user, org, purpose: 'verify' });
@@ -88,17 +95,24 @@ const loginSchema = z.object({
 
 router.post(
   '/login',
+  loginLimiter,
   validate(loginSchema),
   asyncHandler(async (req, res) => {
     const { orgSlug, email, password } = req.body;
     const org = await Organization.findOne({ slug: orgSlug.toLowerCase() });
     const user = org && (await User.findOne({ organization: org._id, email }).select('+passwordHash'));
-    if (user && orgIsSuspended(org) && !isPlatformAdmin(user)) throw new HttpError(403, SUSPENDED_MESSAGE);
+    if (user && orgIsSuspended(org) && !isPlatformAdmin(user)) {
+      recordEvent(req, { type: 'login_blocked', org: org._id, actor: user._id, ok: false, detail: 'workplace suspended' });
+      throw new HttpError(403, SUSPENDED_MESSAGE);
+    }
     if (!user || !user.active || user.role === 'student' || !(await bcrypt.compare(password, user.passwordHash))) {
+      recordEvent(req, { type: 'login_failed', org: org?._id, actor: user?._id, ok: false, detail: `${orgSlug.toLowerCase()} / ${email}` });
       throw new HttpError(401, 'Invalid workplace, email or password');
     }
     // Checked after the password, so this message is only ever shown to someone who knows it.
+    if (user.emailUnverified) recordEvent(req, { type: 'login_blocked', org: org._id, actor: user._id, ok: false, detail: 'email not confirmed' });
     if (user.emailUnverified) throw new HttpError(403, 'Your email is not confirmed yet. Open the link we emailed you, or ask for a new one.', { code: 'EMAIL_UNVERIFIED' });
+    recordEvent(req, { type: 'login_ok', org: org._id, actor: user._id, detail: user.role });
     res.json({ token: signToken(user), user: publicUser(user), organization: org });
   })
 );
@@ -174,6 +188,7 @@ router.post(
     user.emailUnverified = false;
     await user.save();
     await EmailToken.deleteMany({ user: user._id });
+    recordEvent(req, { type: 'email_verified', org: user.organization, actor: user._id });
     const org = await Organization.findById(user.organization);
     res.json({ message: 'Email confirmed. You can sign in now.', workplaceId: org?.slug });
   })
@@ -215,6 +230,7 @@ router.post(
     user.emailUnverified = false;
     await user.save();
     await EmailToken.deleteMany({ user: user._id });
+    recordEvent(req, { type: 'invite_accepted', org: user.organization, actor: user._id });
     const org = await Organization.findById(user.organization);
     res.json({ message: 'Your password is set. You can sign in now.', workplaceId: org?.slug });
   })
@@ -233,6 +249,7 @@ router.post(
     user.passwordChangedAt = new Date();
     user.emailUnverified = false; // the reset link went to this inbox
     await user.save();
+    recordEvent(req, { type: 'password_reset', org: user.organization, actor: user._id });
     await PasswordReset.deleteMany({ user: user._id });
     res.json({ message: 'Password changed. You can sign in now.' });
   })

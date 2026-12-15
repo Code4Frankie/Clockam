@@ -1,3 +1,4 @@
+import { recordEvent } from './securityLog.service.js';
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { Organization } from '../models/Organization.js';
@@ -84,6 +85,7 @@ export async function settleFromTransaction(tx) {
   org.set('billing.paidUntil', extendPaidUntil(org.billing?.paidUntil));
   org.set('billing.setupPaid', true);
   await org.save();
+  recordEvent(null, { type: 'payment_received', org: org._id, detail: `${won.breakdown?.tierName || ''} ${won.reference}` });
   return won;
 }
 

@@ -5,6 +5,7 @@ import { User } from '../models/User.js';
 import { Device } from '../models/Device.js';
 import { HttpError, asyncHandler } from '../utils/http.js';
 import { isPlatformAdmin } from './platformAdmin.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { assertNotSuspended } from '../services/suspension.service.js';
 
 export const signToken = (user) =>
@@ -37,7 +38,10 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
 export const requireRole =
   (...roles) =>
   (req, _res, next) => {
-    if (!roles.includes(req.user.role)) return next(new HttpError(403, 'You do not have permission'));
+    if (!roles.includes(req.user.role)) {
+      recordEvent(req, { type: 'access_denied', org: req.user.organization, actor: req.user._id, ok: false, detail: `${req.user.role} tried ${req.method} ${req.baseUrl}${req.path}` });
+      return next(new HttpError(403, 'You do not have permission'));
+    }
     next();
   };
 

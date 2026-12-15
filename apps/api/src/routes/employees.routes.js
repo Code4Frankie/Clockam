@@ -12,6 +12,7 @@ import { whyCannotEdit } from '../utils/permissions.js';
 import { env } from '../config/env.js';
 import { Organization } from '../models/Organization.js';
 import { mailConfigured } from '../utils/mailer.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { sendLink } from '../services/emailToken.service.js';
 
 const router = Router();
@@ -58,6 +59,7 @@ router.post(
       emailUnverified: invite,
       passwordHash: await bcrypt.hash(password ?? crypto.randomBytes(32).toString('hex'), 12),
     });
+    recordEvent(req, { type: 'employee_added', org: req.user.organization, actor: req.user._id, detail: `${user.staffId} as ${role}${invite ? ', invited' : ''}` });
     let invited = false;
     if (invite) {
       try {
@@ -96,6 +98,7 @@ router.post(
     const reason = whyCannotEdit(req.user.role, target);
     if (reason) throw new HttpError(403, reason);
     const sent = await sendLink({ user: target, org: await Organization.findById(req.user.organization), purpose: 'invite', invitedBy: req.user.name }).catch(() => null);
+    if (sent) recordEvent(req, { type: 'invite_sent', org: req.user.organization, actor: req.user._id, detail: `to ${target.staffId}` });
     if (sent === null) throw new HttpError(502, 'We could not send the email. Check the address and try again.');
     res.json({ message: sent ? `Invitation sent to ${target.email}.` : 'An invitation was sent a moment ago. Wait a minute and try again.' });
   })
@@ -112,6 +115,7 @@ router.post(
     const reason = whyCannotEdit(req.user.role, target);
     if (reason) throw new HttpError(403, reason);
     await User.updateOne({ _id: target._id }, { passwordHash: await bcrypt.hash(req.body.password, 12), passwordChangedAt: new Date() });
+    recordEvent(req, { type: 'password_set_by_admin', org: req.user.organization, actor: req.user._id, detail: `for ${target.staffId}` });
     res.json({ message: `New password set for ${target.name}. Share it with them privately.` });
   })
 );

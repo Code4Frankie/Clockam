@@ -14,6 +14,9 @@ import { requirePlatformAdmin } from '../middleware/platformAdmin.js';
 import { asyncHandler } from '../utils/http.js';
 import mongoose from 'mongoose';
 import { csvLine } from '../utils/csv.js';
+import { recordEvent } from '../services/securityLog.service.js';
+import { SecurityEvent } from '../models/SecurityEvent.js';
+import { EVENT_TYPES, summarise } from '../utils/securityEvents.js';
 import { billingSummary, getPlan } from '../services/billing.service.js';
 import { extendTrial, trialEndDate } from '../utils/billing.js';
 import { buildRows, filterRows } from '../utils/workplaces.js';
@@ -93,6 +96,7 @@ router.post('/workplaces/:id/extend-trial', validate(z.object({ days: z.number()
   const current = trialEndDate({ billing: org.billing, createdAt: org.createdAt, plan });
   org.set('billing.trialEndsAt', extendTrial({ current, days: req.body.days }));
   await org.save();
+  recordEvent(req, { type: 'trial_extended', org: org._id, actor: req.user._id, detail: `+${req.body.days} days` });
   res.json(await workplaceBilling(org));
 }));
 
@@ -102,6 +106,7 @@ router.post('/workplaces/:id/package', validate(z.object({ packageName: z.string
   if (packageName && !(await getPlan()).packages.some((x) => x.name === packageName)) throw new HttpError(400, 'That package does not exist');
   org.set('billing.packageName', packageName || undefined);
   await org.save();
+  recordEvent(req, { type: 'package_assigned', org: org._id, actor: req.user._id, detail: packageName || 'none' });
   res.json(await workplaceBilling(org));
 }));
 
@@ -109,7 +114,25 @@ router.post('/workplaces/:id/billing-exempt', validate(z.object({ exempt: z.bool
   const org = await targetOrg(req);
   org.set('billing.exempt', req.body.exempt);
   await org.save();
+  recordEvent(req, { type: 'billing_waived', org: org._id, actor: req.user._id, detail: req.body.exempt ? 'waived' : 'switched back on' });
   res.json(await workplaceBilling(org));
+}));
+
+// Recent security events, newest first. Optional ?type= and ?problems=1 (only failed or denied).
+router.get('/security-events', asyncHandler(async (req, res) => {
+  const q = {};
+  if (EVENT_TYPES.includes(req.query.type)) q.type = req.query.type;
+  if (req.query.problems === '1') q.ok = false;
+  const events = await SecurityEvent.find(q).sort({ createdAt: -1 }).limit(200).populate('organization', 'name slug').populate('actor', 'name email role').lean();
+  const recent = await SecurityEvent.find({ createdAt: { $gte: new Date(Date.now() - 24 * 3600 * 1000) } }).select('type ip createdAt').lean();
+  res.json({
+    summary: summarise(recent),
+    events: events.map((e) => ({
+      id: e._id, type: e.type, ok: e.ok, detail: e.detail, ip: e.ip, createdAt: e.createdAt,
+      workplace: e.organization ? { name: e.organization.name, workplaceId: e.organization.slug } : null,
+      actor: e.actor ? { name: e.actor.name, email: e.actor.email, role: e.actor.role } : null,
+    })),
+  });
 }));
 
 router.post('/workplaces/:id/suspend', validate(suspendSchema), asyncHandler(async (req, res) => {
@@ -118,6 +141,7 @@ router.post('/workplaces/:id/suspend', validate(suspendSchema), asyncHandler(asy
   org.suspended = { at: new Date(), by: req.user._id, reason: req.body.reason };
   await org.save();
   clearSuspensionCache();
+  recordEvent(req, { type: 'workplace_suspended', org: org._id, actor: req.user._id, detail: req.body.reason });
   res.json({ id: org._id, suspended: true });
 }));
 
@@ -126,6 +150,7 @@ router.post('/workplaces/:id/reinstate', asyncHandler(async (req, res) => {
   org.suspended = undefined;
   await org.save();
   clearSuspensionCache();
+  recordEvent(req, { type: 'workplace_reinstated', org: org._id, actor: req.user._id });
   res.json({ id: org._id, suspended: false });
 }));
 

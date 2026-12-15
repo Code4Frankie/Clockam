@@ -35,6 +35,7 @@ export default function Layout() {
           {user.isPlatformAdmin && <NavLink to="/admin/workplaces">Workplaces</NavLink>}
           {user.isPlatformAdmin && <NavLink to="/admin/billing">Packages</NavLink>}
           {user.isPlatformAdmin && <NavLink to="/admin/seo">Site audit</NavLink>}
+          {user.isPlatformAdmin && <NavLink to="/admin/security">Security log</NavLink>}
           <a href={`/kiosk/${organization?.slug}`} target="_blank" rel="noreferrer">Open kiosk ↗</a>
         </nav>
         <div className="sidebar-foot">

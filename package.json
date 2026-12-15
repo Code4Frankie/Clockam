@@ -16,6 +16,7 @@
     "test:api": "npm run test -w apps/api",
     "seo:crawl": "npm run seo:crawl -w apps/api",
     "start:bridge": "npm run start -w apps/bridge",
+    "check:secrets": "node scripts/secret-scan.mjs",
     "test:bridge": "npm run test -w apps/bridge"
   }
 }

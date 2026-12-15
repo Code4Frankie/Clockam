@@ -1,0 +1,45 @@
+name: CI
+
+# Runs on every push and pull request: tests, a build, a dependency check and a secret scan.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - name: API tests (includes the access-control checks)
+        run: npm run test -w apps/api
+      - name: Web tests
+        run: npm run test -w apps/web
+      - name: Bridge tests
+        run: npm run test -w apps/bridge
+      - name: Web build
+        run: npm run build -w apps/web
+        env:
+          VITE_API_URL: https://clockam.onrender.com/api
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Secret scan
+        run: node scripts/secret-scan.mjs
+      - run: npm install --no-audit --no-fund
+      - name: Dependency check (high or critical problems fail the build)
+        run: npm audit --omit=dev --audit-level=high

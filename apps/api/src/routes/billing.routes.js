@@ -1,3 +1,4 @@
+import { recordEvent } from '../services/securityLog.service.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
@@ -54,6 +55,7 @@ router.post('/subscribe', requireRole('owner'), validate(z.object({ packageName:
   if (pkg.maxPeople != null && workers > pkg.maxPeople) throw new HttpError(400, `${pkg.name} allows up to ${pkg.maxPeople} people and you have ${workers}.`);
   org.set('billing.packageName', pkg.name);
   await org.save();
+  recordEvent(req, { type: 'package_subscribed', org: org._id, actor: req.user._id, detail: pkg.name });
   res.json({ ok: true });
 }));
 
