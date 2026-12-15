@@ -1,7 +1,10 @@
 name: ClockAm site audit
 
 # Weekly audit of the live site, plus a manual "Run workflow" button.
-# Add these repository secrets: SEO_BASE_URL (Vercel URL), SEO_API_URL (Render URL), MONGODB_URI (Atlas).
+# The site addresses are not secret, so they default to the live ClockAm URLs.
+# To audit a different site, add repository VARIABLES (not secrets) named SEO_BASE_URL and SEO_API_URL.
+# Optional: add the secret MONGODB_URI (Atlas) if you want each report saved for the platform admin's Site audit page.
+# Without MONGODB_URI the audit still runs and prints its report in the job log.
 on:
   schedule:
     - cron: '0 5 * * 1' # Mondays 05:00 UTC
@@ -21,6 +24,6 @@ jobs:
         working-directory: apps/api
       - run: node apps/api/src/seo/crawl.js --fail-on-high
         env:
-          SEO_BASE_URL: ${{ secrets.SEO_BASE_URL }}
-          SEO_API_URL: ${{ secrets.SEO_API_URL }}
+          SEO_BASE_URL: ${{ vars.SEO_BASE_URL || 'https://clockam.vercel.app' }}
+          SEO_API_URL: ${{ vars.SEO_API_URL || 'https://clockam.onrender.com' }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
