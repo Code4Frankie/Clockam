@@ -15,7 +15,7 @@ function packageText(p) {
   if (p.status === 'active') return `${tier}paid until ${day(p.until)}`;
   if (p.status === 'grace') return `${tier}payment due`;
   if (p.status === 'overdue') return `${tier}overdue`;
-  return 'No plans set up yet';
+  return 'Free';
 }
 
 // For Frankiecode staff: every workplace that has signed up, once, with how it is growing and which package it is on.

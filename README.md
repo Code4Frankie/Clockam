@@ -251,3 +251,7 @@ Prices are not in the code. A platform admin (a user ID in `PLATFORM_ADMIN_USER_
 - **Sign-in is rate limited**: 15 failed attempts per 15 minutes per address (successful sign-ins do not count), and 10 new workplaces per hour per address.
 - **Security log**: sign-ins (including failures and blocks), workplace creation, email confirmations, invitations, password changes, people added, access denied, suspensions, trial and package changes, and payments. Platform admins read it under **Security log**. Entries hold the time, action, people involved and internet address, never passwords or attendance records, and are deleted after 180 days. Writing to the log never blocks the request it describes.
 - The **site audit** workflow (`seo-audit.yml`) runs weekly. Its site addresses default to the live URLs; `MONGODB_URI` is optional and only needed to save reports.
+
+## Free by default
+
+ClockAm is **free for every workplace** until a platform admin switches payments on. The switch is **Charge for ClockAm** at the top of **Packages** and it is off by default, including for workplaces that already exist. While it is off there are no trials, charges, locks or banners, owners see "ClockAm is free to use right now" on Billing, and subscribing or paying is refused by the server. Packages, VAT and trial days can be prepared in advance. Switching it on (a confirmation is asked) brings back the normal rules: trial, package choice, payment, and locking only if `BILLING_ENFORCED=true` on Render. Each switch is written to the security log.

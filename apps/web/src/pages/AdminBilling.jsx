@@ -6,6 +6,7 @@ import { koboToNairaText, nairaToKobo } from '../money.js';
 
 const blank = () => ({ name: '', description: '', price: '', setup: '0', max: '' });
 const fromPlan = (p) => ({
+  on: !!p.billingEnabled,
   vat: String(p.vatPercent), trial: String(p.trialDays),
   packages: p.packages.map((x) => ({ name: x.name, description: x.description || '', price: koboToNairaText(x.monthlyPrice), setup: koboToNairaText(x.setupFee), max: x.maxPeople == null ? '' : String(x.maxPeople) })),
 });
@@ -28,9 +29,10 @@ export default function AdminBilling() {
     setMsg({ type: '', text: '' });
     const packages = f.packages.map((t) => ({ name: t.name.trim(), description: t.description.trim(), monthlyPrice: nairaToKobo(t.price), setupFee: nairaToKobo(t.setup || '0'), maxPeople: t.max.trim() === '' ? null : Number(t.max) }));
     if (packages.some((t) => t.monthlyPrice === null || t.setupFee === null)) return setMsg({ type: 'err', text: 'Enter prices as plain naira amounts, for example 25000 or 12500.50.' });
+    if (f.on && !window.confirm('Payments will be switched ON. Workplaces without a package or past their trial will be asked to pay, and expired ones lose admin pages if BILLING_ENFORCED is set on the server. Continue?')) return;
     setBusy(true);
     try {
-      const saved = await api('/billing/admin/plan', { method: 'PUT', body: { vatPercent: Number(f.vat), trialDays: Number(f.trial), packages } });
+      const saved = await api('/billing/admin/plan', { method: 'PUT', body: { billingEnabled: f.on, vatPercent: Number(f.vat), trialDays: Number(f.trial), packages } });
       setF(fromPlan(saved));
       setMsg({ type: 'ok', text: 'Saved. Changes apply to the next payment. Payments already made are not changed.' });
     } catch (err) {
@@ -42,8 +44,14 @@ export default function AdminBilling() {
   return (
     <>
       <h1>Packages</h1>
-      <p className="muted">Make the packages workplace owners can subscribe to. Each owner pays only for the package they choose, plus VAT. Prices are in naira and each payment buys 30 days. With no packages, nothing is charged and nobody is locked out. Your own workplace is never charged.</p>
+      <p className="muted">Make the packages workplace owners can subscribe to. Each owner pays only for the package they choose, plus VAT. Prices are in naira and each payment buys 30 days. While payments are off, or there are no packages, nothing is charged and nobody is locked out. Your own workplace is never charged.</p>
       <form className="card" onSubmit={save}>
+        <h2>Payments</h2>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" checked={f.on} onChange={(e) => setF({ ...f, on: e.target.checked })} />
+          Charge for ClockAm
+        </label>
+        <p className={f.on ? 'warn' : 'muted'}>{f.on ? 'Payments are ON. Workplaces choose a package and pay after their trial.' : 'Payments are OFF. ClockAm is free for every workplace: no packages, no trial, no charges and no locks. You can prepare packages below and switch this on when you are ready.'}</p>
         <div className="grid2">
           <label>VAT (%) added to each payment<input value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} inputMode="decimal" required /></label>
           <label>Free trial for new workplaces (days)<input value={f.trial} onChange={(e) => setF({ ...f, trial: e.target.value })} inputMode="numeric" required /></label>

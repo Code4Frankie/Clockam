@@ -19,7 +19,7 @@ export async function getPlan() {
   if (!packages.length && doc?.tiers?.length) {
     packages = doc.tiers.map((t) => ({ name: t.name, description: '', monthlyPrice: t.monthlyPrice, setupFee: doc.setupFee ?? 0, maxPeople: t.maxWorkers ?? null }));
   }
-  const plan = { vatPercent: doc?.vatPercent ?? 0, trialDays: doc?.trialDays ?? 0, packages };
+  const plan = { billingEnabled: doc?.billingEnabled === true, vatPercent: doc?.vatPercent ?? 0, trialDays: doc?.trialDays ?? 0, packages };
   cache = { at: Date.now(), plan };
   return plan;
 }

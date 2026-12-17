@@ -8,7 +8,7 @@ const LABELS = {
   email_verified: 'Email confirmed', invite_sent: 'Invitation sent', invite_accepted: 'Invitation accepted', password_reset: 'Password reset by email',
   password_set_by_admin: 'Password set by an admin', employee_added: 'Person added', access_denied: 'Access denied',
   workplace_suspended: 'Workplace suspended', workplace_reinstated: 'Workplace reinstated', trial_extended: 'Trial extended',
-  package_assigned: 'Package assigned', billing_waived: 'Billing waiver changed', package_subscribed: 'Package chosen', payment_received: 'Payment received',
+  package_assigned: 'Package assigned', billing_waived: 'Billing waiver changed', package_subscribed: 'Package chosen', payment_received: 'Payment received', billing_switched: 'Payments switched on or off',
 };
 const when = (d) => new Date(d).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' });
 

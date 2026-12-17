@@ -59,7 +59,7 @@ export default function Billing() {
       <div className="card">
         <h2>{STATUS[state.status]}</h2>
         {state.status === 'exempt' && <p>Billing is switched off for this workplace. Nothing is charged and nothing is locked.</p>}
-        {state.status === 'free' && <p className="muted">Prices have not been set up yet, so nothing is charged.</p>}
+        {state.status === 'free' && <p>ClockAm is free to use right now. Nothing is charged. If payment is switched on later, you will be told before anything is due.</p>}
         {state.status === 'trial' && <p>Your free trial ends in {state.daysLeft} {state.daysLeft === 1 ? 'day' : 'days'}.</p>}
         {state.status === 'active' && <p>Paid until {new Date(state.until).toLocaleDateString('en-NG', { dateStyle: 'long' })} ({state.daysLeft} {state.daysLeft === 1 ? 'day' : 'days'} left).</p>}
         {state.status === 'grace' && <p className="warn">Your subscription period has ended. Please pay by {new Date(state.until || Date.now()).toLocaleDateString('en-NG', { dateStyle: 'long' })} to keep using the admin pages. Clock-in keeps working either way.</p>}
@@ -67,7 +67,7 @@ export default function Billing() {
         <p className="muted">{d.workers} {d.workers === 1 ? 'person is' : 'people are'} active on your account.</p>
       </div>
 
-      {d.state.status !== 'exempt' && plan.packages.length > 0 && (
+      {d.state.status !== 'exempt' && plan.billingEnabled && plan.packages.length > 0 && (
         <div className="card">
           <h2>Packages</h2>
           <table>
@@ -88,7 +88,7 @@ export default function Billing() {
         </div>
       )}
 
-      {d.state.status !== 'exempt' && plan.packages.length > 0 && (
+      {d.state.status !== 'exempt' && plan.billingEnabled && plan.packages.length > 0 && (
         <div className="card">
           <h2>Next payment</h2>
           {charge ? (

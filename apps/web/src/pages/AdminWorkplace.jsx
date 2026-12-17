@@ -6,7 +6,7 @@ import { formatNaira } from '../money.js';
 import { typeLabel } from '../orgTypes.js';
 
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-NG', { dateStyle: 'medium' }) : '—');
-const STATUS = { free: 'Free for now', exempt: 'Billing waived', trial: 'Free trial', active: 'Paid', grace: 'Payment due', overdue: 'Expired' };
+const STATUS = { free: 'Free (payments off)', exempt: 'Billing waived', trial: 'Free trial', active: 'Paid', grace: 'Payment due', overdue: 'Expired' };
 
 // A platform admin's view of one workplace's billing: what the owner sees, plus trial, package and waiver controls.
 export default function AdminWorkplace() {

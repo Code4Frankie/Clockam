@@ -17,6 +17,7 @@ const packageSchema = z.object({
 // Packages are made by Frankiecode in the app, never in code. An owner subscribes to one, and only that one is billed.
 export const planSchema = z
   .object({
+    billingEnabled: z.boolean(), // the master switch: off means free for everyone
     vatPercent: z.number().min(0).max(100),
     trialDays: z.number().int().min(0).max(365),
     packages: z.array(packageSchema).max(12),
@@ -30,6 +31,7 @@ export const planSchema = z
 // What the subscribed package costs for the next period. The package's setup fee is charged once, with the first payment.
 // Nothing else is added: no subscription means no charge.
 export function computeCharge({ plan, packageName, workers, setupPaid }) {
+  if (!plan.billingEnabled) return null;
   const pkg = plan.packages.find((x) => x.name === packageName);
   if (!pkg) return null;
   const setupFee = setupPaid ? 0 : pkg.setupFee;
@@ -39,11 +41,12 @@ export function computeCharge({ plan, packageName, workers, setupPaid }) {
   return { packageName: pkg.name, workers, monthly: pkg.monthlyPrice, setupFee, subtotal, vat, total: subtotal + vat, maxPeople: pkg.maxPeople, overCapacity };
 }
 
-// exempt: Frankiecode's own accounts or a workplace with billing waived. free: no packages made yet, nothing is charged.
+// exempt: Frankiecode's own accounts or a workplace with billing waived.
+// free: payments are switched off (the default) or no packages exist yet, so nothing is charged or locked.
 // trial / active: fine. grace: overdue but still working. overdue: admin features lock, but only when billing is enforced.
 export function billingState({ plan, billing, createdAt, now = new Date(), enforced = false, exempt = false }) {
   if (exempt || billing?.exempt) return { status: 'exempt', locked: false };
-  if (!plan?.packages?.length) return { status: 'free', locked: false };
+  if (!plan?.billingEnabled || !plan?.packages?.length) return { status: 'free', locked: false };
   const paidUntil = billing?.paidUntil ? new Date(billing.paidUntil) : null;
   if (paidUntil && paidUntil > now) return { status: 'active', locked: false, until: paidUntil, daysLeft: Math.ceil((paidUntil - now) / DAY) };
   const trialEnds = trialEndDate({ billing, createdAt, plan });

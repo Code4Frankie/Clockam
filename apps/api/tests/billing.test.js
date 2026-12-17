@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { planSchema, computeCharge, billingState, extendPaidUntil, extendTrial, trialEndDate, paystackSignatureOk, transactionMatches, GRACE_DAYS } from '../src/utils/billing.js';
 
 const plan = {
+  billingEnabled: true,
   vatPercent: 7.5, trialDays: 14,
   packages: [
     { name: 'Starter', description: '', monthlyPrice: 1000000, setupFee: 5000000, maxPeople: 20 },
@@ -136,7 +137,7 @@ test('suspension and trial show in the workplace list', () => {
   assert.ok(!orgIsSuspended({}));
   assert.ok(!orgIsSuspended(null));
   assert.match(SUSPENDED_MESSAGE, /suspended/);
-  const plan2 = { vatPercent: 0, trialDays: 14, packages: [{ name: 'S', description: '', monthlyPrice: 1, setupFee: 0, maxPeople: null }] };
+  const plan2 = { billingEnabled: true, vatPercent: 0, trialDays: 14, packages: [{ name: 'S', description: '', monthlyPrice: 1, setupFee: 0, maxPeople: null }] };
   const now = new Date('2026-11-12');
   const [trial, sus] = buildRows({
     orgs: [{ _id: 'a', name: 'A', slug: 'a', createdAt: new Date('2026-11-11') }, { _id: 'b', name: 'B', slug: 'b', createdAt: new Date('2026-01-01'), suspended: { at: new Date('2026-11-01'), reason: 'Abuse' } }],
@@ -157,4 +158,17 @@ test('the list shows the subscribed package and marks waived workplaces', () => 
   });
   assert.equal(a.package.tierName, 'Business');
   assert.equal(b.package.status, 'exempt');
+});
+
+test('with payments switched off (the default) everyone is free: no charge, no trial, no lock', () => {
+  const off = { ...plan, billingEnabled: false };
+  const created = new Date('2026-01-01T00:00:00Z');
+  const late = new Date('2026-12-01T00:00:00Z');
+  assert.equal(billingState({ plan: off, billing: {}, createdAt: created, now: late, enforced: true }).status, 'free');
+  assert.equal(billingState({ plan: off, billing: {}, createdAt: created, now: late, enforced: true }).locked, false);
+  assert.equal(computeCharge({ plan: off, packageName: 'Starter', workers: 3, setupPaid: false }), null);
+  assert.ok(!planSchema.safeParse({ vatPercent: 7.5, trialDays: 14, packages: [] }).success, 'the switch must always be sent');
+  assert.ok(planSchema.safeParse({ ...plan, billingEnabled: false }).success);
+  // switching it on later brings the normal rules back
+  assert.equal(billingState({ plan, billing: {}, createdAt: created, now: late, enforced: true }).locked, true);
 });

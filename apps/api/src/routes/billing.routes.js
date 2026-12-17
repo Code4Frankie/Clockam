@@ -24,11 +24,19 @@ router.post('/webhook/paystack', asyncHandler(async (req, res) => {
   res.sendStatus(200);
 }));
 
+// While payments are switched off ClockAm is free, so there is nothing to subscribe to or pay.
+const requirePaymentsOn = asyncHandler(async (_req, _res, next) => {
+  if (!(await getPlan()).billingEnabled) throw new HttpError(400, 'ClockAm is free to use right now. Payments have not been switched on.');
+  next();
+});
+
 /* Platform admin: edit the prices */
 router.get('/admin/plan', requireAuth, requirePlatformAdmin, asyncHandler(async (_req, res) => res.json(await getPlan())));
 router.put('/admin/plan', requireAuth, requirePlatformAdmin, validate(planSchema), asyncHandler(async (req, res) => {
+  const before = await getPlan();
   await PlanConfig.findOneAndUpdate({ key: 'default' }, { ...req.body, updatedBy: req.user._id }, { upsert: true, setDefaultsOnInsert: true });
   clearPlanCache();
+  if (before.billingEnabled !== req.body.billingEnabled) recordEvent(req, { type: 'billing_switched', actor: req.user._id, detail: req.body.billingEnabled ? 'payments switched on' : 'payments switched off (free for everyone)' });
   res.json(await getPlan());
 }));
 
@@ -46,7 +54,7 @@ router.get('/status', asyncHandler(async (req, res) => {
 }));
 
 // The owner chooses which package to subscribe to. Only that package appears in the next payment.
-router.post('/subscribe', requireRole('owner'), validate(z.object({ packageName: z.string().trim().min(1).max(40) }).strict()), asyncHandler(async (req, res) => {
+router.post('/subscribe', requireRole('owner'), requirePaymentsOn, validate(z.object({ packageName: z.string().trim().min(1).max(40) }).strict()), asyncHandler(async (req, res) => {
   const org = await Organization.findById(req.user.organization);
   const plan = await getPlan();
   if (!plan.packages.some((x) => x.name === req.body.packageName)) throw new HttpError(400, 'That package does not exist');
@@ -59,7 +67,7 @@ router.post('/subscribe', requireRole('owner'), validate(z.object({ packageName:
   res.json({ ok: true });
 }));
 
-router.post('/checkout', requireRole('owner'), validate(z.object({ provider: z.enum(['paystack', 'opay']) }).strict()), asyncHandler(async (req, res) => {
+router.post('/checkout', requireRole('owner'), requirePaymentsOn, validate(z.object({ provider: z.enum(['paystack', 'opay']) }).strict()), asyncHandler(async (req, res) => {
   if (req.body.provider === 'opay') throw new HttpError(501, 'OPay is not connected yet. Use Paystack for now.');
   const org = await Organization.findById(req.user.organization);
   res.json(await startCheckout({ org, user: req.user }));
