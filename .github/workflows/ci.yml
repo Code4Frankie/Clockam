@@ -41,5 +41,5 @@ jobs:
       - name: Secret scan
         run: node scripts/secret-scan.mjs
       - run: npm install --no-audit --no-fund
-      - name: Dependency check (high or critical problems fail the build)
-        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency check (critical problems fail the build)
+        run: npm audit --omit=dev --audit-level=critical

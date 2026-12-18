@@ -1,6 +1,6 @@
 import { useInstall } from '../useInstall.js';
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
 import './landing.css';
@@ -114,8 +114,31 @@ const FAQ = [
   },
 ];
 
+// Each section of the home page has its own clean address. Visiting one opens the page at that section.
+const SECTIONS = {
+  '/features': { id: 'features', title: 'What ClockAm does' },
+  '/how-it-works': { id: 'how', title: 'How ClockAm works' },
+  '/where-it-fits': { id: 'uses', title: 'Who ClockAm is for' },
+  '/faq': { id: 'faq', title: 'Questions about ClockAm' },
+};
+const HOME_TITLE = 'ClockAm: fingerprint clock-in and attendance for workplaces';
+
 export default function Landing() {
   const { user, loading } = useAuth();
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (loading || user) return;
+    // Old links such as /#features now go to /features.
+    const old = Object.entries(SECTIONS).find(([, s]) => s.id === hash.slice(1));
+    if (pathname === '/' && old) { navigate(old[0], { replace: true }); return; }
+    const section = SECTIONS[pathname];
+    document.title = section ? `${section.title} | ClockAm` : HOME_TITLE;
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior = calm ? 'auto' : 'smooth';
+    if (section) document.getElementById(section.id)?.scrollIntoView({ behavior });
+    else if (pathname === '/' && !hash) window.scrollTo({ top: 0, behavior });
+  }, [pathname, hash, loading, user, navigate]);
   const time = useLagosTime();
   const [soon, setSoon] = useState(false);
   const { canInstall, install } = useInstall();
@@ -134,10 +157,10 @@ export default function Landing() {
             <img src="/logo.png" alt="ClockAm" width="48" height="48" />
           </Link>
           <nav className="lp-links" aria-label="Page sections">
-            <a href="#features">What it does</a>
-            <a href="#how">How it works</a>
-            <a href="#uses">Where it fits</a>
-            <a href="#faq">Questions</a>
+            <Link to="/features">What it does</Link>
+            <Link to="/how-it-works">How it works</Link>
+            <Link to="/where-it-fits">Where it fits</Link>
+            <Link to="/faq">Questions</Link>
           </nav>
           <div className="lp-nav-cta">
             <Link className="lp-btn ghost" to="/login">Sign in</Link>

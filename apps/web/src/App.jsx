@@ -49,6 +49,10 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/features" element={<Landing />} />
+      <Route path="/how-it-works" element={<Landing />} />
+      <Route path="/where-it-fits" element={<Landing />} />
+      <Route path="/faq" element={<Landing />} />
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/login" element={<Login />} />
