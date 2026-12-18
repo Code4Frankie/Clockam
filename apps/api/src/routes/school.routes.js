@@ -101,14 +101,14 @@ router.post('/students/:id/enrol-code', ...adminOnly, asyncHandler(async (req, r
   const user = validId(req.params.id) && await User.findOneAndUpdate(
     { _id: req.params.id, organization: req.user.organization, role: 'student' },
     { enrolCodeHash: hashEnrolCode(code), enrolCodeExpires: new Date(Date.now() + ENROL_DAYS * 24 * 3600 * 1000), enrolFailures: 0 },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!user) throw new HttpError(404, 'Student not found');
   res.json({ name: user.name, matric: user.staffId, code, codesValidDays: ENROL_DAYS });
 }));
 
 router.patch('/students/:id', ...adminOnly, validate(z.object({ active: z.boolean() }).strict()), asyncHandler(async (req, res) => {
-  const user = validId(req.params.id) && await User.findOneAndUpdate({ _id: req.params.id, organization: req.user.organization, role: 'student' }, { active: req.body.active }, { new: true });
+  const user = validId(req.params.id) && await User.findOneAndUpdate({ _id: req.params.id, organization: req.user.organization, role: 'student' }, { active: req.body.active }, { returnDocument: 'after' });
   if (!user) throw new HttpError(404, 'Student not found');
   res.json({ id: user._id, active: user.active });
 }));

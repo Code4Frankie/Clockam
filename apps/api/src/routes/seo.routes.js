@@ -34,7 +34,7 @@ router.post(
     const doc = await SeoSuggestion.findOneAndUpdate(
       { _id: req.params.id, status: 'pending' },
       { status: req.body.status, decidedBy: req.user._id, decidedAt: new Date() },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!doc) throw new HttpError(404, 'Suggestion not found or already decided');
     res.json(doc);

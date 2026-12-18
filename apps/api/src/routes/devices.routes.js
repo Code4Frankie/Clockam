@@ -48,7 +48,7 @@ router.patch(
     const device = await Device.findOneAndUpdate(
       { _id: req.params.id, organization: req.user.organization },
       { active: req.body.active },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!device) throw new HttpError(404, 'Device not found');
     res.json(device);

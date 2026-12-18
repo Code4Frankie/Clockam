@@ -79,7 +79,7 @@ export async function settleFromTransaction(tx) {
   const payment = await Payment.findOne({ reference: tx?.reference });
   if (!payment) return null;
   if (!transactionMatches(payment, tx)) return payment;
-  const won = await Payment.findOneAndUpdate({ _id: payment._id, status: 'pending' }, { status: 'success', paidAt: new Date() }, { new: true });
+  const won = await Payment.findOneAndUpdate({ _id: payment._id, status: 'pending' }, { status: 'success', paidAt: new Date() }, { returnDocument: 'after' });
   if (!won) return payment; // already settled
   const org = await Organization.findById(payment.organization);
   org.set('billing.paidUntil', extendPaidUntil(org.billing?.paidUntil));

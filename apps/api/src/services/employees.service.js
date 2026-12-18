@@ -32,7 +32,7 @@ export async function getEmployee({ orgId, userId }) {
 }
 
 export async function setEmployeeActive({ orgId, userId, active }) {
-  const user = await User.findOneAndUpdate({ _id: userId, organization: orgId }, { active }, { new: true });
+  const user = await User.findOneAndUpdate({ _id: userId, organization: orgId }, { active }, { returnDocument: 'after' });
   if (!user) throw new HttpError(404, 'Employee not found');
   return user;
 }
@@ -41,7 +41,7 @@ export async function clearFingerprints({ orgId, userId }) {
   const user = await User.findOneAndUpdate(
     { _id: userId, organization: orgId },
     { webauthnCredentials: [], scannerLinks: [] },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!user) throw new HttpError(404, 'Employee not found');
   return user;
