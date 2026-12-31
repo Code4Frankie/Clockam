@@ -15,6 +15,7 @@
 body { margin: 0; background: var(--bg); }
 h1 { margin: 0 0 16px; color: var(--red-dark); } h1 small { font-size: 0.5em; color: var(--muted); font-weight: 400; }
 h2 { color: var(--red-dark); }
+.auth-card h1 { font-size: 1.5em; margin: 0.83em 0; }
 code { background: var(--red-soft); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
 .muted { color: var(--muted); } .center { text-align: center; margin-top: 40px; }
 .error { color: var(--red); } .success { color: var(--ok); }

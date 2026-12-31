@@ -41,7 +41,7 @@ export default function Login() {
       <form className="card auth-card" onSubmit={submit}>
         <Link to="/" className="back-home">← Back to home</Link>
         <Logo size={150} />
-        <h2>Sign in</h2>
+        <h1>Sign in</h1>
         <label>Workplace ID<input value={form.orgSlug} onChange={set('orgSlug')} placeholder="e.g. frankiecode" required /><small className="muted">The short name made when your workplace was registered. The owner can see it at the bottom of the menu.</small></label>
         <label>Email<input type="email" value={form.email} onChange={set('email')} required /></label>
         <label>Password<PasswordInput value={form.password} onChange={set('password')} required /></label>

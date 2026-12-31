@@ -7,6 +7,7 @@ const schema = new mongoose.Schema(
     type: { type: String, enum: EVENT_TYPES, required: true, index: true },
     organization: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', index: true },
     actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    target: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // the person the action was done to, if any
     detail: { type: String, default: '' },
     ok: { type: Boolean, default: true },
     ip: { type: String, default: '' },

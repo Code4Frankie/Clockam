@@ -40,7 +40,7 @@ export async function setEmployeeActive({ orgId, userId, active }) {
 export async function clearFingerprints({ orgId, userId }) {
   const user = await User.findOneAndUpdate(
     { _id: userId, organization: orgId },
-    { webauthnCredentials: [], scannerLinks: [] },
+    { $set: { webauthnCredentials: [], scannerLinks: [] }, $unset: { phoneApp: 1 } },
     { returnDocument: 'after' }
   );
   if (!user) throw new HttpError(404, 'Employee not found');

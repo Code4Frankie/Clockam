@@ -1,5 +1,10 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { User } from '../models/User.js';
+import { checkPassword } from '../services/loginGuard.service.js';
+import { newChallenge, requirePhoneProof, setUpPhone } from '../services/phoneProof.service.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { Attendance } from '../models/Attendance.js';
 import { Organization } from '../models/Organization.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
@@ -15,24 +20,56 @@ import { asyncHandler, HttpError } from '../utils/http.js';
 const router = Router();
 router.use(requireAuth, autoClockOutSweep);
 
-// Used by the mobile app after the phone's own biometric prompt succeeds.
+const phoneLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, keyGenerator: (req) => String(req.user._id), standardHeaders: true, legacyHeaders: false });
+const locationSchema = z.object({ lat: z.number(), lng: z.number() }).optional();
+const proofSchema = z.object({ challenge: z.string().min(20).max(100), signature: z.string().regex(/^[a-f\d]{128}$/) }).strict().optional();
+const phoneClockSchema = z.object({ location: locationSchema, proof: proofSchema });
+
+// Sets up this person's phone in the mobile app. The password is asked again, so a borrowed sign-in is not enough.
 router.post(
-  '/clock',
-  validate(z.object({ location: z.object({ lat: z.number(), lng: z.number() }).optional() })),
+  '/phone/setup',
+  phoneLimiter,
+  validate(z.object({ password: z.string().min(1).max(200), publicKey: z.string().regex(/^[a-f\d]{64}$/) }).strict()),
   asyncHandler(async (req, res) => {
-    const org = await Organization.findById(req.user.organization);
-    const result = await clockUser({ user: req.user, org, method: 'device-biometric', location: req.body.location, ip: req.ip });
-    res.json(result);
+    const user = await User.findById(req.user._id).select('+passwordHash');
+    const { ok, justPaused } = await checkPassword(user, req.body.password);
+    if (justPaused) recordEvent(req, { type: 'login_paused', org: user.organization, actor: user._id, ok: false });
+    if (!ok) throw new HttpError(403, 'That password is not right, or there were too many tries. Wait 15 minutes if it keeps failing.');
+    await setUpPhone(user._id, req.body.publicKey);
+    recordEvent(req, { type: 'phone_app_added', org: user.organization, actor: user._id });
+    res.status(201).json({ message: 'Phone set up' });
   })
 );
 
-// Start or end a break (mobile app, after the phone's own biometric prompt succeeds).
+// A one-time value for the phone to sign. ready is false until the phone has been set up.
+router.post(
+  '/phone/challenge',
+  phoneLimiter,
+  validate(z.object({ action: z.enum(['clock', 'break']) }).strict()),
+  asyncHandler(async (req, res) => res.json(await newChallenge(req.user, req.body.action)))
+);
+
+// Mobile app clock-in and clock-out. The phone signs the challenge with a key that its fingerprint or face check unlocks.
+router.post(
+  '/clock',
+  validate(phoneClockSchema),
+  asyncHandler(async (req, res) => {
+    const { location, proof } = req.body;
+    const flags = await requirePhoneProof({ user: req.user, action: 'clock', proof, location });
+    const org = await Organization.findById(req.user.organization);
+    res.json(await clockUser({ user: req.user, org, method: 'device-biometric', location, ip: req.ip, flags }));
+  })
+);
+
+// Start or end a break from the mobile app, with the same proof.
 router.post(
   '/break',
-  validate(z.object({ location: z.object({ lat: z.number(), lng: z.number() }).optional() })),
+  validate(phoneClockSchema),
   asyncHandler(async (req, res) => {
+    const { location, proof } = req.body;
+    const flags = await requirePhoneProof({ user: req.user, action: 'break', proof, location });
     const org = await Organization.findById(req.user.organization);
-    res.json(await toggleBreak({ user: req.user, org, method: 'device-biometric', location: req.body.location, ip: req.ip }));
+    res.json(await toggleBreak({ user: req.user, org, method: 'device-biometric', location, ip: req.ip, flags }));
   })
 );
 

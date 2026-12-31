@@ -36,6 +36,16 @@ const userSchema = new mongoose.Schema(
     webauthnCredentials: [webauthnCredentialSchema],
     scannerLinks: [scannerLinkSchema],
     currentChallenge: { type: String, select: false },
+    // The phone set up in the ClockAm app. Its private key stays on the phone, behind the fingerprint or face check.
+    phoneApp: {
+      publicKey: { type: String, select: false },
+      addedAt: Date,
+      challenge: { type: String, select: false },
+      challengeAction: { type: String, select: false },
+      challengeExpires: { type: Date, select: false },
+    },
+    loginAttempts: { type: Number, select: false },
+    loginWindowEnds: { type: Date, select: false },
     enrolCodeHash: { type: String, select: false }, // students: one-time code to set up their phone
     enrolCodeExpires: { type: Date, select: false },
     enrolFailures: { type: Number, default: 0, select: false },

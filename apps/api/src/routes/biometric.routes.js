@@ -16,6 +16,8 @@ import { validate } from '../middleware/validate.js';
 import { clockUser } from '../services/clock.service.js';
 import { toggleBreak } from '../services/break.service.js';
 import { applyPunch } from '../services/punch.service.js';
+import { recordEvent } from '../services/securityLog.service.js';
+import { decoyCredentials } from '../utils/kioskDecoy.js';
 import { acceptOccurredAt } from '../utils/punch.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 
@@ -82,18 +84,22 @@ router.post(
     });
     user.currentChallenge = undefined;
     await user.save();
+    recordEvent(req, { type: 'fingerprint_added', org: user.organization, actor: user._id });
     res.status(201).json({ message: 'Fingerprint enrolled', credentials: user.webauthnCredentials.length });
   })
 );
 
 const identifySchema = z.object({ orgSlug: z.string().min(1), staffId: z.string().min(1) });
 
+// The same answer whatever went wrong, so the public kiosk page never says who works here.
+const KIOSK_REFUSED = 'Could not check your fingerprint. Check your Staff ID, and that your fingerprint is set up on this device.';
+
+// Returns the person only if they can really use the kiosk. Otherwise user is null and the caller must not say why.
 async function findKioskUser(orgSlug, staffId) {
   const org = await Organization.findOne({ slug: orgSlug.toLowerCase() });
   if (org && orgIsSuspended(org)) throw new HttpError(403, SUSPENDED_MESSAGE);
   const user = org && (await User.findOne({ organization: org._id, staffId, active: true }).select('+currentChallenge'));
-  if (!user) throw new HttpError(404, 'Staff ID not found');
-  return { org, user };
+  return { org, user: user?.webauthnCredentials.length ? user : null };
 }
 
 // Kiosk step 1: staff types their ID, we return a fingerprint challenge for their enrolled devices.
@@ -103,15 +109,18 @@ router.post(
   validate(identifySchema),
   asyncHandler(async (req, res) => {
     const { user } = await findKioskUser(req.body.orgSlug, req.body.staffId);
-    if (!user.webauthnCredentials.length) throw new HttpError(400, 'No fingerprint enrolled for this staff ID');
 
     const options = await generateAuthenticationOptions({
       rpID: env.WEBAUTHN_RP_ID,
       userVerification: 'required',
-      allowCredentials: user.webauthnCredentials.map((c) => ({ id: c.credentialId, transports: c.transports })),
+      allowCredentials: user
+        ? user.webauthnCredentials.map((c) => ({ id: c.credentialId, transports: c.transports }))
+        : decoyCredentials(req.body.orgSlug, req.body.staffId, env.JWT_SECRET),
     });
-    user.currentChallenge = options.challenge;
-    await user.save();
+    if (user) {
+      user.currentChallenge = options.challenge;
+      await user.save();
+    }
     res.json(options);
   })
 );
@@ -123,8 +132,8 @@ router.post(
   validate(identifySchema.extend({ response: z.any(), location: z.object({ lat: z.number(), lng: z.number() }).optional(), intent: z.enum(['clock', 'break']).default('clock') })),
   asyncHandler(async (req, res) => {
     const { org, user } = await findKioskUser(req.body.orgSlug, req.body.staffId);
-    const cred = user.webauthnCredentials.find((c) => c.credentialId === req.body.response?.id);
-    if (!cred || !user.currentChallenge) throw new HttpError(400, 'Fingerprint not recognised');
+    const cred = user?.webauthnCredentials.find((c) => c.credentialId === req.body.response?.id);
+    if (!cred || !user.currentChallenge) throw new HttpError(401, KIOSK_REFUSED);
 
     const verification = await verifyAuthenticationResponse({
       response: req.body.response,
@@ -138,10 +147,8 @@ router.post(
         transports: cred.transports,
       },
       requireUserVerification: true,
-    }).catch((e) => {
-      throw new HttpError(401, `Fingerprint check failed: ${e.message}`);
-    });
-    if (!verification.verified) throw new HttpError(401, 'Fingerprint check failed');
+    }).catch(() => null);
+    if (!verification?.verified) throw new HttpError(401, KIOSK_REFUSED);
 
     cred.counter = verification.authenticationInfo.newCounter;
     user.currentChallenge = undefined;

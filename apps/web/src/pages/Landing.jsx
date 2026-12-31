@@ -114,14 +114,13 @@ const FAQ = [
   },
 ];
 
-// Each section of the home page has its own clean address. Visiting one opens the page at that section.
+// Each section of the home page has its own clean address. Visiting one opens the page at that section. Titles are in seo.js.
 const SECTIONS = {
-  '/features': { id: 'features', title: 'What ClockAm does' },
-  '/how-it-works': { id: 'how', title: 'How ClockAm works' },
-  '/where-it-fits': { id: 'uses', title: 'Who ClockAm is for' },
-  '/faq': { id: 'faq', title: 'Questions about ClockAm' },
+  '/features': { id: 'features' },
+  '/how-it-works': { id: 'how' },
+  '/where-it-fits': { id: 'uses' },
+  '/faq': { id: 'faq' },
 };
-const HOME_TITLE = 'ClockAm: fingerprint clock-in and attendance for workplaces';
 
 export default function Landing() {
   const { user, loading } = useAuth();
@@ -133,7 +132,6 @@ export default function Landing() {
     const old = Object.entries(SECTIONS).find(([, s]) => s.id === hash.slice(1));
     if (pathname === '/' && old) { navigate(old[0], { replace: true }); return; }
     const section = SECTIONS[pathname];
-    document.title = section ? `${section.title} | ClockAm` : HOME_TITLE;
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const behavior = calm ? 'auto' : 'smooth';
     if (section) document.getElementById(section.id)?.scrollIntoView({ behavior });

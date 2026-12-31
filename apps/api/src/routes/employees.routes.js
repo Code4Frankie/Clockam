@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { User } from '../models/User.js';
+import { clearedAttempts } from '../services/loginGuard.service.js';
 import { clearFingerprints } from '../services/employees.service.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { billingGate } from '../middleware/billing.js';
@@ -81,8 +82,14 @@ router.patch(
     if (!target) throw new HttpError(404, 'Employee not found');
     const reason = whyCannotEdit(req.user.role, target, req.body);
     if (reason) throw new HttpError(403, reason);
+    const before = { role: target.role, active: target.active };
     target.set(req.body);
+    const changed = target.modifiedPaths().filter((p) => p !== 'role' && p !== 'active');
     await target.save();
+    const log = (type, detail) => recordEvent(req, { type, org: req.user.organization, actor: req.user._id, target: target._id, detail });
+    if (target.role !== before.role) log('role_changed', `${before.role} to ${target.role}`);
+    if (target.active !== before.active) log(target.active ? 'employee_enabled' : 'employee_disabled');
+    if (changed.length) log('employee_updated', changed.join(', ')); // names of the fields, never their values
     res.json(target);
   })
 );
@@ -114,7 +121,7 @@ router.post(
     if (!target) throw new HttpError(404, 'Employee not found');
     const reason = whyCannotEdit(req.user.role, target);
     if (reason) throw new HttpError(403, reason);
-    await User.updateOne({ _id: target._id }, { passwordHash: await bcrypt.hash(req.body.password, 12), passwordChangedAt: new Date() });
+    await User.updateOne({ _id: target._id }, { passwordHash: await bcrypt.hash(req.body.password, 12), passwordChangedAt: new Date(), ...clearedAttempts });
     recordEvent(req, { type: 'password_set_by_admin', org: req.user.organization, actor: req.user._id, detail: `for ${target.staffId}` });
     res.json({ message: `New password set for ${target.name}. Share it with them privately.` });
   })
@@ -125,7 +132,13 @@ router.delete(
   '/:id/fingerprints',
   requireRole('owner', 'admin'),
   asyncHandler(async (req, res) => {
-    await clearFingerprints({ orgId: req.user.organization, userId: req.params.id });
+    const target = await User.findOne({ _id: req.params.id, organization: req.user.organization });
+    if (!target) throw new HttpError(404, 'Employee not found');
+    // People may always reset their own. For anyone else, the owner and admins are protected as in every other change here.
+    const reason = String(target._id) === String(req.user._id) ? null : whyCannotEdit(req.user.role, target);
+    if (reason) throw new HttpError(403, reason);
+    await clearFingerprints({ orgId: req.user.organization, userId: target._id });
+    recordEvent(req, { type: 'fingerprints_cleared', org: req.user.organization, actor: req.user._id, target: target._id });
     res.json({ message: 'Fingerprints cleared' });
   })
 );

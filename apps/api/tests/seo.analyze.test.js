@@ -118,6 +118,7 @@ test('parseSitemap and classifyPath', () => {
   assert.equal(classifyPath('/login'), 'public');
   assert.equal(classifyPath('/register/'), 'public');
   assert.equal(classifyPath('/'), 'public');
+  for (const p of ['/features', '/how-it-works', '/where-it-fits', '/faq']) assert.equal(classifyPath(p), 'public');
   assert.equal(classifyPath('/dashboard'), 'private');
   assert.equal(classifyPath('/privacy'), 'public');
   assert.equal(classifyPath('/terms/'), 'public');

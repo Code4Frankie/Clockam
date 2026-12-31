@@ -4,6 +4,10 @@ export const EVENT_TYPES = [
   'email_verified', 'invite_sent', 'invite_accepted', 'password_reset', 'password_set_by_admin',
   'employee_added', 'access_denied',
   'workplace_suspended', 'workplace_reinstated', 'trial_extended', 'package_assigned', 'billing_waived', 'package_subscribed', 'payment_received', 'billing_switched',
+  'login_paused', 'role_changed', 'employee_updated', 'employee_disabled', 'employee_enabled',
+  'fingerprint_added', 'fingerprints_cleared', 'phone_app_added', 'device_added', 'device_disabled',
+  'device_enabled', 'scanner_linked', 'settings_changed', 'students_imported', 'student_code_issued',
+  'data_exported',
 ];
 
 export const LABELS = {
@@ -12,6 +16,22 @@ export const LABELS = {
   password_set_by_admin: 'Password set by an admin', employee_added: 'Person added', access_denied: 'Access denied',
   workplace_suspended: 'Workplace suspended', workplace_reinstated: 'Workplace reinstated', trial_extended: 'Trial extended',
   package_assigned: 'Package assigned', billing_waived: 'Billing waiver changed', package_subscribed: 'Package chosen', payment_received: 'Payment received', billing_switched: 'Payments switched on or off',
+  login_paused: 'Account paused after wrong passwords',
+  role_changed: 'Role changed',
+  employee_updated: "Person's details changed",
+  employee_disabled: 'Account disabled',
+  employee_enabled: 'Account enabled',
+  fingerprint_added: 'Fingerprint added',
+  fingerprints_cleared: 'Fingerprints reset',
+  phone_app_added: 'Phone set up in the app',
+  device_added: 'Scanner added',
+  device_disabled: 'Scanner switched off',
+  device_enabled: 'Scanner switched on',
+  scanner_linked: 'Person linked to a scanner',
+  settings_changed: 'Workplace settings changed',
+  students_imported: 'Students imported',
+  student_code_issued: 'Student set-up code issued',
+  data_exported: 'Data exported',
 };
 
 const MAX_DETAIL = 200;
@@ -21,12 +41,13 @@ export const EVENT_DAYS = 180;
 export const cleanDetail = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_DETAIL);
 
 // Returns the document to store, or null if the type is unknown.
-export function buildEvent({ type, org, actor, detail, ok = true, ip }) {
+export function buildEvent({ type, org, actor, target, detail, ok = true, ip }) {
   if (!EVENT_TYPES.includes(type)) return null;
   return {
     type,
     organization: org || undefined,
     actor: actor || undefined,
+    ...(target && { target }),
     detail: cleanDetail(detail),
     ok: !!ok,
     ip: cleanDetail(ip).slice(0, 64),

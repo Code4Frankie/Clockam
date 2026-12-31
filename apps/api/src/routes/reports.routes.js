@@ -4,6 +4,7 @@ import { autoClockOutSweep } from '../middleware/autoClockOut.js';
 import { billingGate } from '../middleware/billing.js';
 import { csvCell } from '../utils/csv.js';
 import { buildSummary } from '../services/reports.service.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 
 const router = Router();
@@ -30,6 +31,7 @@ router.get(
   '/export.csv',
   asyncHandler(async (req, res) => {
     const rows = await summaryFor(req);
+    recordEvent(req, { type: 'data_exported', org: req.user.organization, actor: req.user._id, detail: `attendance report, ${rows.length} rows` });
     const header = ['Name', 'Staff ID', 'Department', 'Days present', 'Days late', 'Hours worked', 'Break minutes'];
     const lines = rows.map((r) =>
       [r.name, r.staffId, r.department, r.daysPresent, r.daysLate, r.hoursWorked, r.breakMinutes ?? 0].map(csvCell).join(',')

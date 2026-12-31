@@ -110,7 +110,7 @@ export default function Kiosk() {
       setStaffId('');
     } catch (err) {
       const offline = isOfflineFailure(err) && err.name !== 'NotAllowedError';
-      setResult({ ok: false, title: 'Could not clock', text: offline && !err.status && /fetch|network/i.test(err.message) ? 'No internet. Phone and PC fingerprints need the internet. Use the USB scanner tab, or try again when the connection is back.' : err.message });
+      setResult({ ok: false, title: 'Could not clock', text: offline && !err.status && /fetch|network/i.test(err.message) ? 'No internet. Phone and PC fingerprints need the internet. Use the USB scanner tab, or try again when the connection is back.' : err.name === 'NotAllowedError' ? 'No fingerprint was confirmed. Check your Staff ID, and that your fingerprint is set up on this device.' : err.message });
     } finally {
       setBusy(false);
     }

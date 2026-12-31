@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { billingGate } from '../middleware/billing.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { csvLine } from '../utils/csv.js';
 import { parseMatrics, courseReport } from '../utils/roster.js';
 import { courseScope } from '../utils/scope.js';
@@ -80,6 +81,7 @@ router.get('/:id/report', asyncHandler(async (req, res) => {
 router.get('/:id/report.csv', asyncHandler(async (req, res) => {
   const c = await own(req);
   const { held, rows } = await buildReport(c);
+  recordEvent(req, { type: 'data_exported', org: req.user.organization, actor: req.user._id, detail: `course report, ${rows.length} rows` });
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', `attachment; filename="${c.code.replace(/[^A-Z0-9]/g, '')}-attendance.csv"`);
   res.send([csvLine(['Name', 'Matric number', 'Classes attended', 'Classes held', 'Percent']), ...rows.map((r) => csvLine([r.name, r.matric, r.attended, held, `${r.percent}%`]))].join('\n'));

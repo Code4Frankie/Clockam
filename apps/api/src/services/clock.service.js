@@ -11,7 +11,7 @@ const MIN_GAP_MS = 60 * 1000; // stop accidental double taps
  * Toggles a person's state for today: first scan = clock-in, next scan = clock-out.
  * Used by every capture method (WebAuthn, hardware scanner, mobile app).
  */
-export async function clockUser({ user, org, method, device, location, ip }) {
+export async function clockUser({ user, org, method, device, location, ip, flags = [] }) {
   const now = new Date();
   const { dateKey, minutes } = localParts(now, org.timezone);
 
@@ -34,7 +34,7 @@ export async function clockUser({ user, org, method, device, location, ip }) {
       method,
       device: device?._id,
       location,
-      flags: nearLimit(org, location) ? ['near-limit'] : [],
+      flags: [...flags, ...(nearLimit(org, location) ? ['near-limit'] : [])],
     });
     return { action: 'clock-in', record };
   }
@@ -44,6 +44,7 @@ export async function clockUser({ user, org, method, device, location, ip }) {
       throw new HttpError(429, 'You just clocked in. Please wait a minute before clocking out.');
     }
     closeDay(existing, now, method);
+    existing.flags.addToSet(...flags);
     await existing.save();
     return { action: 'clock-out', record: existing };
   }

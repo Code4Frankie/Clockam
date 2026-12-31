@@ -7,6 +7,7 @@ import { User } from '../models/User.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { billingGate } from '../middleware/billing.js';
 import { validate } from '../middleware/validate.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 
 const router = Router();
@@ -36,6 +37,7 @@ router.post(
       serialNumber: req.body.type === 'zkteco' ? req.body.serialNumber : undefined,
       apiKeyHash: await bcrypt.hash(apiKey, 10),
     });
+    recordEvent(req, { type: 'device_added', org: req.user.organization, actor: req.user._id, detail: `${device.type} ${device._id}` });
     // ZKTeco units never use an API key (they are matched by serial number), so none is shown for them.
     res.status(201).json({ id: device._id, name: device.name, type: device.type, ...(device.type === 'zkteco' ? {} : { apiKey }) });
   })
@@ -51,6 +53,7 @@ router.patch(
       { returnDocument: 'after' }
     );
     if (!device) throw new HttpError(404, 'Device not found');
+    recordEvent(req, { type: device.active ? 'device_enabled' : 'device_disabled', org: req.user.organization, actor: req.user._id, detail: `${device.type} ${device._id}` });
     res.json(device);
   })
 );
@@ -68,6 +71,7 @@ router.post(
     user.scannerLinks = user.scannerLinks.filter((l) => String(l.device) !== String(device._id));
     user.scannerLinks.push({ device: device._id, scannerUserId: req.body.scannerUserId });
     await user.save();
+    recordEvent(req, { type: 'scanner_linked', org: req.user.organization, actor: req.user._id, target: user._id, detail: `${device.type} ${device._id}` });
     res.json({ message: 'Employee linked to scanner ID' });
   })
 );

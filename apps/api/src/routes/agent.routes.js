@@ -13,8 +13,11 @@ import { buildSystemPrompt } from '../agent/systemPrompt.js';
 import { tools, toolDefinitionsFor, executeTool, executeConfirmed } from '../agent/toolRegistry.js';
 import { confirmationStore } from '../agent/confirmations.js';
 import { billingGate } from '../middleware/billing.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { logToolCall } from '../agent/logger.js';
 import { todayKey } from '../services/attendance.service.js';
+
+const EVENT_FOR = { disable_employee: 'employee_disabled', enable_employee: 'employee_enabled', reset_fingerprints: 'fingerprints_cleared' };
 
 const router = Router();
 router.use(requireAuth, billingGate);
@@ -123,6 +126,7 @@ router.post(
       return res.json({ status: 'cancelled' });
     }
     const result = await executeConfirmed(ctx, record);
+    if (EVENT_FOR[record.tool]) recordEvent(req, { type: EVENT_FOR[record.tool], org: ctx.org._id, actor: req.user._id, target: record.input.userId, detail: 'through the assistant' });
     res.json({ status: 'executed', result });
   })
 );

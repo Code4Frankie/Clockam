@@ -14,6 +14,8 @@ import { mailConfigured, sendMail } from '../utils/mailer.js';
 import { isPlatformAdmin } from '../middleware/platformAdmin.js';
 import { recordEvent } from '../services/securityLog.service.js';
 import { EmailToken } from '../models/EmailToken.js';
+import { checkPassword, clearAttempts } from '../services/loginGuard.service.js';
+import { LOGIN_FAILED } from '../utils/loginLimits.js';
 import { sendLink } from '../services/emailToken.service.js';
 import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
 
@@ -24,6 +26,8 @@ const slugify = (s) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
+
+const inBackground = (label, fn) => { fn().catch((e) => console.error(`${label} failed:`, e.message)); };
 
 const publicUser = (u) => ({
   id: u._id,
@@ -100,14 +104,18 @@ router.post(
   asyncHandler(async (req, res) => {
     const { orgSlug, email, password } = req.body;
     const org = await Organization.findOne({ slug: orgSlug.toLowerCase() });
-    const user = org && (await User.findOne({ organization: org._id, email }).select('+passwordHash'));
-    if (user && orgIsSuspended(org) && !isPlatformAdmin(user)) {
+    const found = org && (await User.findOne({ organization: org._id, email }).select('+passwordHash'));
+    const user = found && found.active && found.role !== 'student' ? found : null;
+    const { ok, justPaused } = await checkPassword(user, password);
+    if (justPaused) recordEvent(req, { type: 'login_paused', org: org._id, actor: user._id, ok: false });
+    if (!ok) {
+      recordEvent(req, { type: 'login_failed', org: org?._id, actor: found?._id, ok: false, detail: `${orgSlug.toLowerCase()} / ${email}` });
+      throw new HttpError(401, LOGIN_FAILED);
+    }
+    // Checked after the password, so a stranger cannot use this message to find out which emails are real.
+    if (orgIsSuspended(org) && !isPlatformAdmin(user)) {
       recordEvent(req, { type: 'login_blocked', org: org._id, actor: user._id, ok: false, detail: 'workplace suspended' });
       throw new HttpError(403, SUSPENDED_MESSAGE);
-    }
-    if (!user || !user.active || user.role === 'student' || !(await bcrypt.compare(password, user.passwordHash))) {
-      recordEvent(req, { type: 'login_failed', org: org?._id, actor: user?._id, ok: false, detail: `${orgSlug.toLowerCase()} / ${email}` });
-      throw new HttpError(401, 'Invalid workplace, email or password');
     }
     // Checked after the password, so this message is only ever shown to someone who knows it.
     if (user.emailUnverified) recordEvent(req, { type: 'login_blocked', org: org._id, actor: user._id, ok: false, detail: 'email not confirmed' });
@@ -137,19 +145,22 @@ router.post(
     if (!mailConfigured(env.mail)) {
       throw new HttpError(503, 'Password reset by email is not set up yet. Ask your workplace admin to set a new password for you.');
     }
-    const org = await Organization.findOne({ slug: req.body.orgSlug.toLowerCase() });
-    const user = org && (await User.findOne({ organization: org._id, email: req.body.email.toLowerCase(), active: true }));
-    if (user) {
-      await PasswordReset.deleteMany({ user: user._id });
-      const { token, hash } = newResetToken();
-      await PasswordReset.create({ user: user._id, tokenHash: hash, expiresAt: resetExpiry() });
-      const link = `${env.webAppUrl}/reset-password?token=${token}`;
-      try {
-        await sendMail(env.mail, { to: user.email, ...resetEmail({ name: user.name, link, minutes: RESET_MINUTES }) });
-      } catch (e) {
-        console.error('Password reset email failed:', e.message);
+    // Sent in the background, so the time this takes does not show whether the account exists.
+    inBackground('Password reset request', async () => {
+      const org = await Organization.findOne({ slug: req.body.orgSlug.toLowerCase() });
+      const user = org && (await User.findOne({ organization: org._id, email: req.body.email.toLowerCase(), active: true }));
+      if (user) {
+        await PasswordReset.deleteMany({ user: user._id });
+        const { token, hash } = newResetToken();
+        await PasswordReset.create({ user: user._id, tokenHash: hash, expiresAt: resetExpiry() });
+        const link = `${env.webAppUrl}/reset-password?token=${token}`;
+        try {
+          await sendMail(env.mail, { to: user.email, ...resetEmail({ name: user.name, link, minutes: RESET_MINUTES }) });
+        } catch (e) {
+          console.error('Password reset email failed:', e.message);
+        }
       }
-    }
+    });
     res.json({ message: 'If that workplace and email exist, we have sent a reset link. It expires in 30 minutes.' });
   })
 );
@@ -163,15 +174,18 @@ router.post(
     if (!mailConfigured(env.mail)) {
       throw new HttpError(503, 'Email is not set up yet. Ask your workplace owner or admin: the Workplace ID is at the bottom of their menu.');
     }
-    const users = await User.find({ email: req.body.email.toLowerCase(), active: true, role: { $ne: 'student' } }).populate('organization', 'name slug').limit(10);
-    const workplaces = users.map((u) => u.organization).filter(Boolean).map((o) => ({ name: o.name, slug: o.slug }));
-    if (workplaces.length) {
-      try {
-        await sendMail(env.mail, { to: req.body.email.toLowerCase(), ...workplaceIdEmail({ name: users[0].name, workplaces }) });
-      } catch (e) {
-        console.error('Workplace ID email failed:', e.message);
+    // Sent in the background, so the time this takes does not show whether the account exists.
+    inBackground('Workplace ID request', async () => {
+      const users = await User.find({ email: req.body.email.toLowerCase(), active: true, role: { $ne: 'student' } }).populate('organization', 'name slug').limit(10);
+      const workplaces = users.map((u) => u.organization).filter(Boolean).map((o) => ({ name: o.name, slug: o.slug }));
+      if (workplaces.length) {
+        try {
+          await sendMail(env.mail, { to: req.body.email.toLowerCase(), ...workplaceIdEmail({ name: users[0].name, workplaces }) });
+        } catch (e) {
+          console.error('Workplace ID email failed:', e.message);
+        }
       }
-    }
+    });
     res.json({ message: 'If that email is registered, we have sent the Workplace ID to it.' });
   })
 );
@@ -201,17 +215,20 @@ router.post(
   validate(z.object({ orgSlug: z.string().min(1), email: z.string().email() })),
   asyncHandler(async (req, res) => {
     if (!mailConfigured(env.mail)) throw new HttpError(503, 'Email is not set up yet.');
-    const org = await Organization.findOne({ slug: req.body.orgSlug.toLowerCase() });
-    const user = org && (await User.findOne({ organization: org._id, email: req.body.email.toLowerCase(), active: true, emailUnverified: true }));
-    if (user) {
-      try {
-        // A person who was invited gets the invite again; an owner gets the confirm link.
-        const invited = user.role !== 'owner';
-        await sendLink({ user, org, purpose: invited ? 'invite' : 'verify' });
-      } catch (e) {
-        console.error('Verification email failed:', e.message);
+    // Sent in the background, so the time this takes does not show whether the account exists.
+    inBackground('Resend request', async () => {
+      const org = await Organization.findOne({ slug: req.body.orgSlug.toLowerCase() });
+      const user = org && (await User.findOne({ organization: org._id, email: req.body.email.toLowerCase(), active: true, emailUnverified: true }));
+      if (user) {
+        try {
+          // A person who was invited gets the invite again; an owner gets the confirm link.
+          const invited = user.role !== 'owner';
+          await sendLink({ user, org, purpose: invited ? 'invite' : 'verify' });
+        } catch (e) {
+          console.error('Verification email failed:', e.message);
+        }
       }
-    }
+    });
     res.json({ message: 'If that email is waiting to be confirmed, we have sent a new link.' });
   })
 );
@@ -230,6 +247,7 @@ router.post(
     user.emailUnverified = false;
     await user.save();
     await EmailToken.deleteMany({ user: user._id });
+    await clearAttempts(user._id);
     recordEvent(req, { type: 'invite_accepted', org: user.organization, actor: user._id });
     const org = await Organization.findById(user.organization);
     res.json({ message: 'Your password is set. You can sign in now.', workplaceId: org?.slug });
@@ -249,6 +267,7 @@ router.post(
     user.passwordChangedAt = new Date();
     user.emailUnverified = false; // the reset link went to this inbox
     await user.save();
+    await clearAttempts(user._id);
     recordEvent(req, { type: 'password_reset', org: user.organization, actor: user._id });
     await PasswordReset.deleteMany({ user: user._id });
     res.json({ message: 'Password changed. You can sign in now.' });

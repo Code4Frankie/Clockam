@@ -4,7 +4,7 @@ import { useAuth } from '../auth.jsx';
 
 const dateIn = (timeZone, d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const hhmm = (d, timeZone) => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d));
-const WHY = { 'near-limit': 'Clocked in close to the edge of the allowed distance' };
+const WHY = { 'near-limit': 'Clocked in close to the edge of the allowed distance', 'unverified-phone': 'Clocked from a phone that is not set up, so the fingerprint was not checked' };
 
 export default function Review() {
   const { organization } = useAuth();

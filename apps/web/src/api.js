@@ -2,7 +2,8 @@ const BASE = import.meta.env.VITE_API_URL || '/api';
 export const API_BASE = BASE;
 const TOKEN_KEY = 'clockam.token';
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
+// No window while the public pages are being prerendered at build time.
+export const getToken = () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY));
 export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
 
 export async function api(path, { method = 'GET', body, headers = {}, auth = true } = {}) {

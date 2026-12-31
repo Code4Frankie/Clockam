@@ -12,6 +12,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,8 +26,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm install --no-audit --no-fund
-      - name: API tests (includes the access-control checks)
+      - name: API tests (includes the access-control checks and calls to the real API with a throw-away database)
         run: npm run test -w apps/api
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/clockam_test
       - name: Web tests
         run: npm run test -w apps/web
       - name: Bridge tests

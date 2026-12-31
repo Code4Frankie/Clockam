@@ -14,7 +14,7 @@ npx expo install --fix      # picks package versions that match your Expo SDK
 npx expo start
 ```
 
-Install **Expo Go** on the phone, scan the QR code, and sign in with a real workplace ID, email and password.
+**Expo Go** is enough to try sign-in and history: scan the QR code and sign in. To test clocking in, install a build (next section).
 Point it at another API with `EXPO_PUBLIC_API_URL=http://<your-pc-ip>:4000/api npx expo start`.
 
 ## Build an installable Android app (.apk)
@@ -31,13 +31,19 @@ eas build --platform android --profile preview
 
 EAS builds in the cloud and gives you a link to an `.apk` you can send to staff. They may need to allow "install from unknown sources". To publish on Google Play instead, use `--profile production` (makes an `.aab`) and follow `PLAY_STORE.md`. iOS needs a paid Apple developer account.
 
-## How it checks identity (and its limit)
+## How it checks identity
 
-The phone's fingerprint or face prompt runs on the phone. After it succeeds, the app calls `POST /api/attendance/clock`
-with the signed-in session. The server records the method as `device-biometric`. It cannot verify that the prompt really
-happened, which is weaker than the browser or kiosk fingerprint check (that one is signed by the phone's secure chip and
-checked by the server). For workplaces that care most about buddy clocking, use the kiosk for clock-in and the app for
-viewing history.
+The first time someone clocks in, the app asks for their ClockAm password and makes a key on the phone. The key sits in the
+phone's secure storage and can only be read after a fingerprint or face check. The server keeps only the public half.
+For every clock-in and break the server sends a one-time value, the phone signs it, and the server checks the signature.
+A stolen sign-in alone can no longer clock anyone in.
+
+- One phone per person. For a new phone, an admin presses **Reset prints** on the Employees page first.
+- Adding a fingerprint or face to the phone removes the key, on purpose. The person needs **Reset prints** and set-up again.
+- Limits: someone who gives a colleague their password can have the colleague's phone set up instead of their own. The server also
+  cannot prove the key is inside the phone's secure chip, so a person with a modified phone could copy their own key.
+  The kiosk is still the strongest check.
+- Clocking in does **not** work in Expo Go, which does not support locked keys. Use an installed build (below).
 
 Forgot password opens the website's reset page in the phone browser.
 

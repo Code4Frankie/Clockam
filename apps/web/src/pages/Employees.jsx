@@ -104,7 +104,7 @@ export default function Employees() {
               <tr key={u._id} className={u.active ? '' : 'dim'}>
                 <td>{u.name}<br /><small className="muted">{u.email}</small>{u.emailUnverified && <><br /><small className="warn">Invitation not accepted yet</small>{canManage(u) && <> <button className="btn small ghost" onClick={() => resendInvite(u)}>Resend invite</button></>}</>}</td>
                 <td>{u.staffId}</td><td>{u.department || '—'}</td><td>{u.role}</td>
-                <td>{u.webauthnCredentials.length} phone/PC · {u.scannerLinks.length} scanner</td>
+                <td>{u.webauthnCredentials.length} phone/PC · {u.scannerLinks.length} scanner{u.phoneApp?.addedAt ? ' · app' : ''}</td>
                 <td className="actions">
                   {canManage(u) && <button className="btn small ghost" onClick={() => startEdit(u)}>Edit</button>}
                   {canManage(u) && <button className="btn small ghost" onClick={() => toggle(u)}>{u.active ? 'Disable' : 'Enable'}</button>}

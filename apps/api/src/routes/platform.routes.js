@@ -60,6 +60,7 @@ router.get('/workplaces', asyncHandler(async (req, res) => {
 
 router.get('/workplaces.csv', asyncHandler(async (req, res) => {
   const rows = await loadRows(req.query.q);
+  recordEvent(req, { type: 'data_exported', actor: req.user._id, detail: `workplace list, ${rows.length} rows` });
   const lines = [csvLine(['Workplace', 'Workplace ID', 'Type', 'Created', 'Staff', 'Students', 'Last activity', 'Package', 'Status', 'Owner', 'Owner email']),
     ...rows.map((r) => csvLine([r.name, r.workplaceId, r.type, r.createdAt?.toISOString?.().slice(0, 10), r.staff, r.students, r.lastActive?.toISOString?.().slice(0, 10) || '', [r.package.status, r.package.tierName].filter(Boolean).join(' '), r.suspended ? 'Suspended' : 'Active', r.ownerName, r.ownerEmail]))];
   res.setHeader('Content-Type', 'text/csv');
@@ -123,7 +124,7 @@ router.get('/security-events', asyncHandler(async (req, res) => {
   const q = {};
   if (EVENT_TYPES.includes(req.query.type)) q.type = req.query.type;
   if (req.query.problems === '1') q.ok = false;
-  const events = await SecurityEvent.find(q).sort({ createdAt: -1 }).limit(200).populate('organization', 'name slug').populate('actor', 'name email role').lean();
+  const events = await SecurityEvent.find(q).sort({ createdAt: -1 }).limit(200).populate('organization', 'name slug').populate('actor', 'name email role').populate('target', 'name role').lean();
   const recent = await SecurityEvent.find({ createdAt: { $gte: new Date(Date.now() - 24 * 3600 * 1000) } }).select('type ip createdAt').lean();
   res.json({
     summary: summarise(recent),
@@ -131,6 +132,7 @@ router.get('/security-events', asyncHandler(async (req, res) => {
       id: e._id, type: e.type, ok: e.ok, detail: e.detail, ip: e.ip, createdAt: e.createdAt,
       workplace: e.organization ? { name: e.organization.name, workplaceId: e.organization.slug } : null,
       actor: e.actor ? { name: e.actor.name, email: e.actor.email, role: e.actor.role } : null,
+      target: e.target ? { name: e.target.name, role: e.target.role } : null,
     })),
   });
 }));

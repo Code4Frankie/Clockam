@@ -26,6 +26,7 @@ import { asyncHandler, HttpError } from '../utils/http.js';
 import { assertInsideGeofence, nearLimit } from '../utils/geo.js';
 import { assertAllowedNetwork } from '../utils/network.js';
 import { formatLocal } from '../utils/time.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { csvLine } from '../utils/csv.js';
 import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
 import { courseScope, sessionScope } from '../utils/scope.js';
@@ -42,9 +43,14 @@ const fromB64 = (str) => new Uint8Array(Buffer.from(str, 'base64url'));
 const ENROL_DAYS = 14;
 const MAX_DEVICES = 2;
 
-// Many students share the campus Wi-Fi (one public IP), so the attendance limit is generous. Enrolment is stricter.
+// Many students share the campus Wi-Fi (one public IP), so the attendance limit fits several large classes marking at once.
+// Each student is also limited on their own, which is what stops repeated guessing. Enrolment is stricter.
 const enrolLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false });
-const attendLimiter = rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false });
+const attendLimiter = rateLimit({ windowMs: 60 * 1000, limit: 2000, standardHeaders: true, legacyHeaders: false });
+const studentLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `${req.ip}|${req.body.sessionId}|${req.body.matric}`, // runs after validate(), so these are clean strings
+});
 
 const staffOnly = [requireAuth, requireRole('owner', 'admin', 'manager')];
 const adminOnly = [requireAuth, requireRole('owner', 'admin')];
@@ -93,6 +99,7 @@ router.post('/students/import', ...adminOnly, billingGate, validate(importSchema
     };
   });
   if (docs.length) await User.insertMany(docs);
+  if (docs.length) recordEvent(req, { type: 'students_imported', org: orgId, actor: req.user._id, detail: `${docs.length} students` });
   res.status(201).json({ added: codes.length, skipped, codes, codesValidDays: ENROL_DAYS });
 }));
 
@@ -104,12 +111,14 @@ router.post('/students/:id/enrol-code', ...adminOnly, asyncHandler(async (req, r
     { returnDocument: 'after' }
   );
   if (!user) throw new HttpError(404, 'Student not found');
+  recordEvent(req, { type: 'student_code_issued', org: req.user.organization, actor: req.user._id, target: user._id });
   res.json({ name: user.name, matric: user.staffId, code, codesValidDays: ENROL_DAYS });
 }));
 
 router.patch('/students/:id', ...adminOnly, validate(z.object({ active: z.boolean() }).strict()), asyncHandler(async (req, res) => {
   const user = validId(req.params.id) && await User.findOneAndUpdate({ _id: req.params.id, organization: req.user.organization, role: 'student' }, { active: req.body.active }, { returnDocument: 'after' });
   if (!user) throw new HttpError(404, 'Student not found');
+  recordEvent(req, { type: user.active ? 'employee_enabled' : 'employee_disabled', org: req.user.organization, actor: req.user._id, target: user._id, detail: 'student' });
   res.json({ id: user._id, active: user.active });
 }));
 
@@ -273,6 +282,7 @@ router.get('/sessions/:id/export.csv', ...staffOnly, asyncHandler(async (req, re
   const s = await ownSession(req);
   const org = await Organization.findById(s.organization).select('timezone');
   const { present, absent } = await classRegister(s);
+  recordEvent(req, { type: 'data_exported', org: s.organization, actor: req.user._id, detail: `class register, ${present.length + absent.length} rows` });
   const lines = [csvLine(['Name', 'Matric number', 'Status', 'Time marked', 'Flags']),
     ...present.map((r) => csvLine([r.name, r.matric, 'Present', formatLocal(r.at, org.timezone), (r.flags || []).join(' ')])),
     ...absent.map((r) => csvLine([r.name, r.matric, 'Absent', '', '']))];
@@ -305,7 +315,7 @@ async function attendContext(body) {
   return { s, org, user };
 }
 
-router.post('/attend/options', attendLimiter, validate(attendSchema), asyncHandler(async (req, res) => {
+router.post('/attend/options', attendLimiter, validate(attendSchema), studentLimiter, asyncHandler(async (req, res) => {
   const { user } = await attendContext(req.body);
   const options = await generateAuthenticationOptions({
     rpID: env.WEBAUTHN_RP_ID,
@@ -317,7 +327,7 @@ router.post('/attend/options', attendLimiter, validate(attendSchema), asyncHandl
   res.json(options);
 }));
 
-router.post('/attend/verify', attendLimiter, validate(attendSchema.extend({ response: z.any(), location: z.object({ lat: z.number(), lng: z.number() }).optional(), selfie: z.string().max(200000).optional() })), asyncHandler(async (req, res) => {
+router.post('/attend/verify', attendLimiter, validate(attendSchema.extend({ response: z.any(), location: z.object({ lat: z.number(), lng: z.number() }).optional(), selfie: z.string().max(200000).optional() })), studentLimiter, asyncHandler(async (req, res) => {
   const { s, org, user } = await attendContext(req.body);
   if (org.requireSelfie !== false && !req.body.selfie) throw new HttpError(400, 'A selfie is needed to mark attendance');
   const selfie = req.body.selfie ? parseSelfie(req.body.selfie) : null;

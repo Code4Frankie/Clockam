@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { weakSecret } from '../utils/secretCheck.js';
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -31,6 +32,10 @@ const schema = z.object({
   // Leave off unless you use one. See the README before turning it on.
   ZKTECO_PUSH_ENABLED: z.enum(['true', 'false']).default('false'),
 
+  // Change-over only: lets people whose phone is not set up in the new mobile app clock in without a checked fingerprint.
+  // Their records are marked for review. Turn it off when everyone has updated.
+  ALLOW_UNVERIFIED_MOBILE_CLOCK: z.enum(['true', 'false']).default('false'),
+
   // Billing. Prices are set inside the app by a platform admin, not here. Billing never locks anyone until BILLING_ENFORCED=true.
   BILLING_ENFORCED: z.enum(['true', 'false']).default('false'),
   PAYSTACK_SECRET_KEY: z.string().optional(), // server-side only: set on Render, never on Vercel
@@ -46,6 +51,12 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+const weak = weakSecret(parsed.data.JWT_SECRET);
+if (weak && parsed.data.NODE_ENV === 'production') {
+  console.error(`${weak}. ClockAm will not start in production with it. Set a long random JWT_SECRET on the server.`);
+  process.exit(1);
+}
+
 const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 export const env = {
@@ -53,6 +64,7 @@ export const env = {
   corsOrigins: list(parsed.data.CORS_ORIGINS),
   mail: { provider: parsed.data.MAIL_PROVIDER, resendApiKey: parsed.data.RESEND_API_KEY, from: parsed.data.MAIL_FROM, nodeEnv: parsed.data.NODE_ENV },
   webAppUrl: (parsed.data.WEB_APP_URL || parsed.data.WEBAUTHN_ORIGIN).replace(/\/+$/, ''),
+  allowUnverifiedMobileClock: parsed.data.ALLOW_UNVERIFIED_MOBILE_CLOCK === 'true',
   billingEnforced: parsed.data.BILLING_ENFORCED === 'true',
   paystackSecretKey: parsed.data.PAYSTACK_SECRET_KEY,
   platformAdminIds: list(parsed.data.PLATFORM_ADMIN_USER_IDS),

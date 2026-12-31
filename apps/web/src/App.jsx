@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import { MANAGER_ROLES } from './api.js';
 import Layout from './components/Layout.jsx';
+import PageHead from './components/PageHead.jsx';
 import Login from './pages/Login.jsx';
 import RegisterOrg from './pages/RegisterOrg.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -47,6 +48,8 @@ function Home() {
 
 export default function App() {
   return (
+    <>
+    <PageHead />
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/features" element={<Landing />} />
@@ -89,5 +92,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

@@ -1,22 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, FlatList, RefreshControl } from 'react-native';
-import * as LocalAuthentication from 'expo-local-authentication';
 import * as Location from 'expo-location';
 import { api } from '../api.js';
 import { fmtTime, friendlyError, isOnBreak, nextAction, needsLocation, todayKey } from '../logic.js';
+import { readPhoneKey } from '../phoneKey.js';
+import { signProof } from '../proof.js';
+import PhoneSetup from './PhoneSetup.js';
 import { c } from '../theme.js';
 
-async function confirmItsYou(action) {
-  const hasHardware = await LocalAuthentication.hasHardwareAsync();
-  const enrolled = hasHardware && (await LocalAuthentication.isEnrolledAsync());
-  if (!enrolled) throw new Error('Set up a fingerprint or face unlock in your phone settings, then try again.');
-  const r = await LocalAuthentication.authenticateAsync({
-    promptMessage: action === 'out' ? 'Confirm it is you to clock out' : action === 'break' ? 'Confirm it is you to start or end your break' : 'Confirm it is you to clock in',
-    cancelLabel: 'Cancel',
-    disableDeviceFallback: true, // fingerprint or face only, no PIN
-  });
-  if (!r.success) throw new Error(r.error === 'user_cancel' ? 'Cancelled.' : 'Fingerprint not recognised. Try again.');
-}
+const PROMPTS = { in: 'Confirm it is you to clock in', out: 'Confirm it is you to clock out', break: 'Confirm it is you to start or end your break' };
 
 async function currentLocation() {
   const perm = await Location.requestForegroundPermissionsAsync();
@@ -32,6 +24,7 @@ export default function Home({ session, onSignOut, onOrgChange }) {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
+  const [settingUp, setSettingUp] = useState(false);
 
   // The workplace settings (such as the location check) can change after sign-in, so ask for the current ones.
   async function freshOrganization() {
@@ -43,6 +36,19 @@ export default function Home({ session, onSignOut, onOrgChange }) {
       if (e.status === 401) throw e;
       return organization; // offline or server busy: use what we have
     }
+  }
+
+  // Gets the location if it is needed, then has this phone sign the request. Returns null if the phone must be set up first.
+  async function signedBody(action, prompt) {
+    const location = needsLocation(await freshOrganization()) ? await currentLocation() : undefined;
+    const ask = () => api('/attendance/phone/challenge', { method: 'POST', token, body: { action } });
+    if (!(await ask()).ready) {
+      setSettingUp(true);
+      return null;
+    }
+    const seedHex = await readPhoneKey(user.id, prompt);
+    const { challenge } = await ask(); // asked again after the prompt, so a slow fingerprint check cannot run out of time
+    return { location, proof: { challenge, signature: signProof({ seedHex, action, challenge, location }) } };
   }
 
   const load = useCallback(async () => {
@@ -63,9 +69,9 @@ export default function Home({ session, onSignOut, onOrgChange }) {
     setMsg({ type: '', text: '' });
     setBusy(true);
     try {
-      await confirmItsYou(action.kind);
-      const location = needsLocation(await freshOrganization()) ? await currentLocation() : undefined;
-      const res = await api('/attendance/clock', { method: 'POST', token, body: location ? { location } : {} });
+      const body = await signedBody('clock', PROMPTS[action.kind]);
+      if (!body) return;
+      const res = await api('/attendance/clock', { method: 'POST', token, body });
       setMsg({ type: 'ok', text: res.action === 'clock-in' ? (res.record.status === 'late' ? 'Clocked in. You are marked late.' : 'Clocked in. Have a good day.') : 'Clocked out. See you next time.' });
       await load();
     } catch (e) {
@@ -83,9 +89,9 @@ export default function Home({ session, onSignOut, onOrgChange }) {
     setMsg({ type: '', text: '' });
     setBusy(true);
     try {
-      await confirmItsYou('break');
-      const location = needsLocation(await freshOrganization()) ? await currentLocation() : undefined;
-      const res = await api('/attendance/break', { method: 'POST', token, body: location ? { location } : {} });
+      const body = await signedBody('break', PROMPTS.break);
+      if (!body) return;
+      const res = await api('/attendance/break', { method: 'POST', token, body });
       setMsg({ type: 'ok', text: res.action === 'break-start' ? 'Break started.' : 'Welcome back. Break ended.' });
       await load();
     } catch (e) {
@@ -117,6 +123,11 @@ export default function Home({ session, onSignOut, onOrgChange }) {
         )}
         {!!msg.text && <Text accessibilityLiveRegion="polite" style={{ marginTop: 14, color: msg.type === 'ok' ? c.ok : c.red, fontWeight: '500' }}>{msg.text}</Text>}
       </View>
+
+      {settingUp && (
+        <PhoneSetup token={token} userId={user.id} onSignOut={onSignOut} onCancel={() => setSettingUp(false)}
+          onDone={() => { setSettingUp(false); setMsg({ type: 'ok', text: 'This phone is set up. You can clock in now.' }); }} />
+      )}
 
       <Text style={{ paddingHorizontal: 24, fontWeight: '700', color: c.ink, fontSize: 16 }}>Recent days</Text>
       <FlatList

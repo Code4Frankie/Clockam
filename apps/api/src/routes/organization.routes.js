@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Organization } from '../models/Organization.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { recordEvent } from '../services/securityLog.service.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import { normalizeIp } from '../utils/network.js';
 import { settingsSchema, mergeSettings, checkMerged } from '../utils/orgSettings.js';
@@ -25,6 +26,8 @@ router.patch(
     if (problem) throw new HttpError(400, problem);
     org.set(merged);
     await org.save();
+    // Names of the settings only, never the values (they can hold a location or network address).
+    recordEvent(req, { type: 'settings_changed', org: org._id, actor: req.user._id, detail: Object.keys(req.body).join(', ') });
     res.json({ organization: org });
   })
 );

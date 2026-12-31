@@ -32,7 +32,7 @@ export default function RegisterOrg() {
       <div className="auth-page">
         <div className="card auth-card">
           <Logo size={150} />
-          <h2>Check your email</h2>
+          <h1>Check your email</h1>
           <p role="status">We sent a confirmation link to <strong>{sent.email}</strong>. Open it to finish creating your workplace. It expires in 24 hours.</p>
           <p>Your Workplace ID is <strong>{sent.workplaceId}</strong>. You will type it when you sign in.</p>
           <p className="muted">No email? Check spam, then <Link to="/login">sign in</Link> to ask for a new link.</p>
@@ -46,7 +46,7 @@ export default function RegisterOrg() {
       <form className="card auth-card" onSubmit={submit}>
         <Link to="/" className="back-home">← Back to home</Link>
         <Logo size={150} />
-        <h2>Create your account</h2>
+        <h1>Create your account</h1>
         <label>Choose type of workplace
           <select value={form.type} onChange={set('type')} required>
             <option value="" disabled>Choose…</option>

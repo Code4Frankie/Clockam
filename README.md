@@ -17,7 +17,7 @@ clockam/
 | **WebAuthn** (phone sensor, Windows Hello, FIDO2 USB fingerprint key) | Browser on kiosk PC, phone or laptop | The device verifies the finger and signs a challenge. The API stores only a public key, never a fingerprint. |
 | **USB scanner** (SecuGen Hamster, DigitalPersona via a helper) | Reader plus the small `apps/bridge` program on the front-desk PC | The bridge matches the finger against templates stored on that PC and reports a scanner user ID. The kiosk sends that ID to the API with the device key. Fingerprints never reach the server. |
 | **ZKTeco standalone unit** (LX15) | The unit itself, pushing to `/iclock/*` | The unit matches the finger and pushes its punches. Off by default (`ZKTECO_PUSH_ENABLED`). The unit is identified only by its serial number, so anyone who knows it could send fake punches. Not confirmed on a real LX15. |
-| **Mobile app** | Phone | The phone's biometric prompt unlocks the app; the app calls `POST /api/attendance/clock` with the employee's login token and GPS. |
+| **Mobile app** | Phone | The phone's fingerprint or face check unlocks a key kept on the phone. The key signs a one-time value and the server checks the signature. One phone per person. |
 
 Browsers cannot talk to a USB fingerprint reader directly, so the kiosk calls `POST {bridgeUrl}/identify` on the bridge and
 gets `{ "scannerUserId": "12" }` back. See `apps/bridge/README.md` for what is built and tested (SecuGen driver, helper-program
@@ -57,7 +57,8 @@ WebAuthn needs HTTPS in production (localhost is exempt). `WEBAUTHN_RP_ID` must 
 | POST | `/api/biometric/webauthn/register/{options,verify}` | logged-in employee |
 | POST | `/api/biometric/webauthn/login/{options,verify}` | kiosk (public, rate limited) |
 | POST | `/api/biometric/scanner/clock` | registered device (`x-device-id`, `x-device-key`) |
-| POST | `/api/attendance/clock` | mobile app, logged-in employee |
+| POST | `/api/attendance/phone/setup`, `/api/attendance/phone/challenge` | mobile app, logged-in employee |
+| POST | `/api/attendance/clock`, `/api/attendance/break` | mobile app, logged-in employee, signed by their set-up phone |
 | GET | `/api/attendance`, `/api/attendance/today`, `/api/attendance/me` | manager+ / self |
 | POST | `/api/attendance/manual` | admin+ |
 | GET | `/api/reports/summary`, `/api/reports/export.csv` | manager+ |
@@ -88,7 +89,7 @@ geofence, then `POST /api/attendance/clock`; history from `/api/attendance/me`. 
 ## Vercel + Render quick reference
 
 - `render.yaml` (repo root): Render Blueprint for the API. Fill the `sync: false` values in the dashboard.
-- `apps/web/vercel.json`: SPA rewrite so kiosk and dashboard links work on refresh.
+- `apps/web/vercel.json`: SPA rewrite so kiosk and dashboard links work on refresh. It points at `app.html`, which only `npm run build` creates, so do not set the Vercel build command to plain `vite build`.
 - Vercel: root directory `apps/web`, framework Vite, env `VITE_API_URL=https://<api>.onrender.com/api`.
 - `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN` must be the **Vercel** domain. Choose your final domain before staff enrol fingerprints.
 - Render free tier sleeps when idle; use a paid instance or a keep-alive ping on `/health` for real use.
@@ -139,7 +140,10 @@ sitemap coverage, SPA deep links, API reachability, CORS, and that `WEBAUTHN_RP_
   emails because anyone can sign up with any email.
 - **Not indexed:** `apps/web/vercel.json` sends `X-Robots-Tag: noindex` for the dashboard, kiosk and admin pages. They are deliberately
   not blocked in `robots.txt`, because crawlers must fetch a page to see its noindex. `robots.txt` and `sitemap.xml` are generated at build
-  time from `SITE_URL` (or Vercel's production URL).
+  time from `SITE_URL` (or Vercel's production URL, then `https://clockam.vercel.app`).
+- **Public pages:** listed with their titles and descriptions in `apps/web/src/seo.js`. The build writes each one as its own HTML file, with its
+  content and canonical link, so crawlers see it without JavaScript. When you add a public page, add it there and to `PUBLIC_PATHS` in
+  `apps/api/src/seo/analyze.js`. A new private page needs a noindex entry in `apps/web/vercel.json`. The web tests fail if any of these is missed.
 
 ### Where each setting goes
 
@@ -158,6 +162,9 @@ Postman: import `docs/ClockAm.postman_collection.json`, set `apiUrl`, `orgSlug`,
 ```bash
 npm run test:api
 ```
+To include the tests that call the real API, give them a throw-away database. Its name must end in `_test`, and it is **emptied** first:
+`TEST_MONGODB_URI=mongodb://127.0.0.1:27017/clockam_test npm run test:api`. Without it they are skipped. CI always runs them.
+
 Covers tool permissions by role, invalid input, operator injection, secrets never leaving a tool, confirmation gating (expired, reused,
 wrong user, wrong workplace, tampered), the agent loop and step limit, auditor issue detection and report grouping. They run without a database.
 
@@ -248,8 +255,11 @@ Prices are not in the code. A platform admin (a user ID in `PLATFORM_ADMIN_USER_
 
 - **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: API, web and bridge tests, the web build, a dependency check (`npm audit`, high or critical problems fail it) and a secret scan (`scripts/secret-scan.mjs`). Dependabot opens weekly update pull requests. Run the secret scan locally with `npm run check:secrets`.
 - **Access-control tests** (`apps/api/tests/accessControl.test.js`) read the route files and fail if any route can be reached without signing in unless it is on a written public list, if an admin area loses its role check, if a public route has no rate limit, or if a lookup by URL id is not limited to the caller's workplace. Adding a public route means adding it to the list in that test on purpose.
-- **Sign-in is rate limited**: 15 failed attempts per 15 minutes per address (successful sign-ins do not count), and 10 new workplaces per hour per address.
-- **Security log**: sign-ins (including failures and blocks), workplace creation, email confirmations, invitations, password changes, people added, access denied, suspensions, trial and package changes, and payments. Platform admins read it under **Security log**. Entries hold the time, action, people involved and internet address, never passwords or attendance records, and are deleted after 180 days. Writing to the log never blocks the request it describes.
+- **Sign-in is rate limited**: 15 failed attempts per 15 minutes per address (successful sign-ins do not count), and 10 new workplaces per hour per address. Each account also pauses after 10 wrong passwords in 15 minutes, from any address, for up to 15 minutes. The sign-in page never says an account is paused. A password reset ends the pause.
+- **General limit**: 600 API calls per 15 minutes for each signed-in person, or for each address when nobody is signed in. Student set-up and class marking have their own limits (marking: 2,000 a minute per address and 20 a minute per student), so a whole class can share the campus Wi-Fi.
+- **Public pages do not say who exists**: the kiosk and sign-in give the same answer for a real person and a made-up one. An unknown staff ID gets a made-up passkey reference, so the kiosk shows the fingerprint prompt and then refuses.
+- **Example secret refused**: the API will not start in production if `JWT_SECRET` is an example value or too simple.
+- **Security log**: sign-ins (including failures and blocks), workplace creation, email confirmations, invitations, password changes, people added or changed, role changes, accounts disabled or enabled, fingerprints and phones added or reset, scanners, workplace settings (names of the settings only), student imports and codes, exports, access denied, suspensions, trial and package changes, and payments. Platform admins read it under **Security log**. Entries hold the time, action, people involved and internet address, never passwords or attendance records, and are deleted after 180 days. Writing to the log never blocks the request it describes.
 - The **site audit** workflow (`seo-audit.yml`) runs weekly. Its site addresses default to the live URLs; `MONGODB_URI` is optional and only needed to save reports.
 
 ## Free by default

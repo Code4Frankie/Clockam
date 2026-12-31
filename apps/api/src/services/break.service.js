@@ -9,7 +9,7 @@ import { localParts } from '../utils/time.js';
  * Starts or ends a break on today's record. Breaks are unpaid: they are subtracted from hours worked when the day closes.
  * The person must have clocked in and not yet clocked out.
  */
-export async function toggleBreak({ user, org, method, location, ip }) {
+export async function toggleBreak({ user, org, method, location, ip, flags = [] }) {
   const now = new Date();
   if (method !== 'scanner') {
     assertInsideGeofence(org, location);
@@ -26,6 +26,7 @@ export async function toggleBreak({ user, org, method, location, ip }) {
     record.breaks = closeOpenBreaks(record.breaks, now);
   }
   record.breakMinutes = breakMinutes(record.breaks);
+  record.flags.addToSet(...flags);
   await record.save();
   return { action: d.action, record };
 }
