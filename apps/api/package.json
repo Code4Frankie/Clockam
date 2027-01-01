@@ -11,10 +11,10 @@
     "seo:crawl": "node src/seo/crawl.js"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.12"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^11.0.0",
+    "@simplewebauthn/server": "^14.2.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -23,8 +23,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^9.13.6",
-    "morgan": "^1.10.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "nodemon": "^3.1.7",

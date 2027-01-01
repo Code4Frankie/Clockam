@@ -38,6 +38,7 @@ const MAX_DETAIL = 200;
 export const EVENT_DAYS = 180;
 
 // Strips control characters and trims length so nothing a stranger types can break the log or its page.
+// eslint-disable-next-line no-control-regex -- removing control characters is the point
 export const cleanDetail = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_DETAIL);
 
 // Returns the document to store, or null if the type is unknown.

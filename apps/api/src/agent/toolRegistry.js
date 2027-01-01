@@ -17,6 +17,7 @@ import resetFingerprints from './tools/reset_fingerprints.js';
 import getSeoReport from './tools/get_seo_report.js';
 import listMissingClockouts from './tools/list_missing_clockouts.js';
 import queueSeoSuggestion from './tools/queue_seo_suggestion.js';
+import { log } from '../utils/logger.js';
 
 const ALL = [
   getMyStatusToday,
@@ -92,7 +93,7 @@ export async function executeTool(ctx, name, rawInput, deps = {}) {
     return { ok: true, data };
   } catch (e) {
     await logger({ ctx, tool: tool.name, input, status: 'error', error: String(e.message).slice(0, 300) });
-    if (!(e instanceof HttpError)) console.error(`Tool ${tool.name} failed:`, e);
+    if (!(e instanceof HttpError)) log.error('assistant tool failed', { tool: tool.name, err: e });
     return failure('tool_error', safeError(e));
   }
 }
@@ -116,7 +117,7 @@ export async function executeConfirmed(ctx, record, deps = {}) {
   } catch (e) {
     await logger({ ctx, tool: tool.name, input, status: 'error', error: String(e.message).slice(0, 300) });
     if (e instanceof HttpError) throw e;
-    console.error(`Confirmed tool ${tool.name} failed:`, e);
+    log.error('confirmed assistant tool failed', { tool: tool.name, err: e });
     throw new HttpError(500, 'The action could not be completed');
   }
 }

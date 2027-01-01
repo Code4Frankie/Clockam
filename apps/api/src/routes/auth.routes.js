@@ -18,6 +18,7 @@ import { checkPassword, clearAttempts } from '../services/loginGuard.service.js'
 import { LOGIN_FAILED } from '../utils/loginLimits.js';
 import { sendLink } from '../services/emailToken.service.js';
 import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
+import { log } from '../utils/logger.js';
 
 const router = Router();
 
@@ -27,7 +28,7 @@ const slugify = (s) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
 
-const inBackground = (label, fn) => { fn().catch((e) => console.error(`${label} failed:`, e.message)); };
+const inBackground = (label, fn) => { fn().catch((e) => log.error(`${label} failed`, { err: e })); };
 
 const publicUser = (u) => ({
   id: u._id,
@@ -80,7 +81,7 @@ router.post(
       try {
         await sendLink({ user, org, purpose: 'verify' });
       } catch (e) {
-        console.error('Verification email failed:', e.message);
+        log.error('verification email failed', { err: e });
         await User.deleteOne({ _id: user._id });
         await Organization.deleteOne({ _id: org._id });
         throw new HttpError(502, 'We could not send the confirmation email. Check the address and try again.');
@@ -157,7 +158,7 @@ router.post(
         try {
           await sendMail(env.mail, { to: user.email, ...resetEmail({ name: user.name, link, minutes: RESET_MINUTES }) });
         } catch (e) {
-          console.error('Password reset email failed:', e.message);
+          log.error('password reset email failed', { err: e });
         }
       }
     });
@@ -182,7 +183,7 @@ router.post(
         try {
           await sendMail(env.mail, { to: req.body.email.toLowerCase(), ...workplaceIdEmail({ name: users[0].name, workplaces }) });
         } catch (e) {
-          console.error('Workplace ID email failed:', e.message);
+          log.error('workplace ID email failed', { err: e });
         }
       }
     });
@@ -225,7 +226,7 @@ router.post(
           const invited = user.role !== 'owner';
           await sendLink({ user, org, purpose: invited ? 'invite' : 'verify' });
         } catch (e) {
-          console.error('Verification email failed:', e.message);
+          log.error('verification email failed', { err: e });
         }
       }
     });

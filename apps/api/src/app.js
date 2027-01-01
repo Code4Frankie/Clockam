@@ -1,10 +1,10 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { callerKey, hasOwnLimit } from './utils/apiLimiter.js';
+import { requestLog } from './middleware/requestLog.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import authRoutes from './routes/auth.routes.js';
 import employeeRoutes from './routes/employees.routes.js';
@@ -24,11 +24,11 @@ import seoRoutes from './routes/seo.routes.js';
 const app = express();
 
 app.set('trust proxy', 1); // behind Render/Railway proxies
+app.use(requestLog);
 app.use(helmet());
 app.use(cors({ origin: env.corsOrigins, credentials: true }));
 // The raw body is kept so payment webhooks can be checked against their signature.
 app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
-if (env.NODE_ENV !== 'test') app.use(morgan('dev'));
 app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 600, standardHeaders: true, legacyHeaders: false, skip: hasOwnLimit, keyGenerator: (req) => callerKey(req, env.JWT_SECRET) }));
 
 // Public, non-secret deployment info. The site auditor compares it with the web hostname.

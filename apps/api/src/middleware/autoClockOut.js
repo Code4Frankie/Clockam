@@ -1,5 +1,6 @@
 import { Organization } from '../models/Organization.js';
 import { sweepOrg } from '../services/autoclockout.service.js';
+import { log } from '../utils/logger.js';
 
 // A hosting plan that sleeps cannot run a timer reliably, so each workplace is also swept when someone uses the app
 // (at most every 5 minutes per workplace). A failed sweep never blocks the request.
@@ -14,7 +15,7 @@ export async function autoClockOutSweep(req, _res, next) {
       await sweepOrg(await Organization.findById(id));
     }
   } catch (e) {
-    console.error('auto clock-out sweep failed:', e.message);
+    log.error('auto clock-out sweep failed', { err: e });
   }
   next();
 }

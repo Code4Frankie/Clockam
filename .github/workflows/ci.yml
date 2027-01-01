@@ -1,6 +1,6 @@
 name: CI
 
-# Runs on every push and pull request: tests, a build, a dependency check and a secret scan.
+# Runs on every push and pull request: lint, tests, a build, a browser check, a dependency check and secret scans.
 on:
   push:
   pull_request:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       mongo:
         image: mongo:8
@@ -19,17 +19,19 @@ jobs:
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
           --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/clockam_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm install --no-audit --no-fund
-      - name: API tests (includes the access-control checks and calls to the real API with a throw-away database)
+      - run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: API tests (includes every route as every role, on a throw-away database)
         run: npm run test -w apps/api
-        env:
-          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/clockam_test
       - name: Web tests
         run: npm run test -w apps/web
       - name: Bridge tests
@@ -38,17 +40,31 @@ jobs:
         run: npm run build -w apps/web
         env:
           VITE_API_URL: https://clockam.onrender.com/api
+      - name: Get the test browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser check (every page with the web security policy on, then a fingerprint clock-in)
+        run: npm run test:browser
 
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, for gitleaks
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Secret scan
         run: node scripts/secret-scan.mjs
-      - run: npm install --no-audit --no-fund
-      - name: Dependency check (critical problems fail the build)
-        run: npm audit --omit=dev --audit-level=critical
+      - name: Secret scan of the whole history (gitleaks)
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner .
+      - name: Dependency check (high and critical problems fail the build)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency check for the mobile app
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: apps/mobile

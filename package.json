@@ -17,6 +17,15 @@
     "seo:crawl": "npm run seo:crawl -w apps/api",
     "start:bridge": "npm run start -w apps/bridge",
     "check:secrets": "node scripts/secret-scan.mjs",
-    "test:bridge": "npm run test -w apps/bridge"
+    "test:bridge": "npm run test -w apps/bridge",
+    "lint": "eslint .",
+    "test:web": "npm run test -w apps/web",
+    "test:browser": "npm run test:browser -w apps/web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1"
   }
 }

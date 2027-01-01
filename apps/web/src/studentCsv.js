@@ -1,7 +1,7 @@
 // Reads a student list exported from Excel or Google Sheets (CSV). Columns: name, matric number, optional department.
 // Handles a leading byte-order mark, Windows line endings, quoted cells and semicolon separators.
 export function parseCsv(text) {
-  const src = String(text ?? '').replace(/^﻿/, '');
+  const src = String(text ?? '').replace(/^\uFEFF/, '');
   const first = src.split(/\r?\n/, 1)[0] || '';
   const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
   const rows = [];

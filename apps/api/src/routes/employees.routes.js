@@ -15,6 +15,7 @@ import { Organization } from '../models/Organization.js';
 import { mailConfigured } from '../utils/mailer.js';
 import { recordEvent } from '../services/securityLog.service.js';
 import { sendLink } from '../services/emailToken.service.js';
+import { log } from '../utils/logger.js';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner', 'admin', 'manager'), billingGate);
@@ -66,7 +67,7 @@ router.post(
       try {
         invited = await sendLink({ user, org: await Organization.findById(req.user.organization), purpose: 'invite', invitedBy: req.user.name });
       } catch (e) {
-        console.error('Invite email failed:', e.message);
+        log.error('invite email failed', { err: e });
       }
     }
     res.status(201).json({ id: user._id, name: user.name, staffId: user.staffId, invited, inviteFailed: invite && !invited });

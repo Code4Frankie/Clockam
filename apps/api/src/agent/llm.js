@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { HttpError } from '../utils/http.js';
+import { log } from '../utils/logger.js';
 
 // Calls the Anthropic Messages API with fetch (no SDK dependency). The key stays on the server.
 export async function callModel({ system, messages, tools, signal }) {
@@ -14,7 +15,9 @@ export async function callModel({ system, messages, tools, signal }) {
     signal,
   });
   if (!res.ok) {
-    console.error('Anthropic API error', res.status, (await res.text().catch(() => '')).slice(0, 300));
+    // The reply can repeat part of the chat, so only its status and fixed error type are logged.
+    const type = await res.json().then((b) => b?.error?.type, () => undefined);
+    log.error('assistant service refused the request', { status: res.status, type: /^[a-z_]{1,40}$/.test(type) ? type : undefined });
     throw new HttpError(502, 'The assistant service is unavailable right now');
   }
   return res.json();

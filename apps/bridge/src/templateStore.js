@@ -12,7 +12,7 @@ export function createTemplateStore(dir = process.env.BRIDGE_DATA_DIR || path.jo
   try {
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (e) {
-    if (e.code !== 'ENOENT') throw new Error(`Cannot read ${file}: ${e.message}`);
+    if (e.code !== 'ENOENT') throw new Error(`Cannot read ${file}: ${e.message}`, { cause: e });
   }
 
   function persist() {

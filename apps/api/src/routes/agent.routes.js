@@ -16,6 +16,7 @@ import { billingGate } from '../middleware/billing.js';
 import { recordEvent } from '../services/securityLog.service.js';
 import { logToolCall } from '../agent/logger.js';
 import { todayKey } from '../services/attendance.service.js';
+import { log } from '../utils/logger.js';
 
 const EVENT_FOR = { disable_employee: 'employee_disabled', enable_employee: 'employee_enabled', reset_fingerprints: 'fingerprints_cleared' };
 
@@ -101,7 +102,7 @@ router.post(
     } catch (e) {
       if (!ac.signal.aborted || timedOut) {
         emit('error', { message: timedOut ? 'The assistant took too long. Please try again.' : e instanceof HttpError ? e.message : 'Something went wrong.' });
-        if (!(e instanceof HttpError)) console.error('Agent error:', e);
+        if (!(e instanceof HttpError)) log.error('assistant failed', { err: e });
       }
     } finally {
       clearTimeout(timer);

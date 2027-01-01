@@ -37,7 +37,7 @@ test('break scans alternate start and end, with sensible refusals', () => {
   const onBreak = { ...base, breaks: [{ start: t('2026-11-08T10:30:00Z') }] };
   assert.equal(decideBreak(onBreak, now).action, 'break-end');
   assert.match(decideBreak({ ...base, breaks: [{ start: t('2026-11-08T10:59:40Z') }] }, now).error, /just started/);
-  const many = { ...base, breaks: Array.from({ length: 10 }, (_, i) => ({ start: t('2026-11-08T08:00:00Z'), end: t('2026-11-08T08:05:00Z') })) };
+  const many = { ...base, breaks: Array.from({ length: 10 }, () => ({ start: t('2026-11-08T08:00:00Z'), end: t('2026-11-08T08:05:00Z') })) };
   assert.match(decideBreak(many, now).error, /Too many/);
 });
 

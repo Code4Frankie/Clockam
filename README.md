@@ -25,7 +25,7 @@ driver, simulator) and what is not (DigitalPersona helper, real-hardware testing
 
 ## Run locally (Windows, VS Code terminal)
 
-Requirements: Node.js 20+, MongoDB (local or Atlas).
+Requirements: Node.js 22.12+, MongoDB (local or Atlas).
 
 ```bash
 npm install                       # run in the clockam folder, installs api + web
@@ -84,7 +84,6 @@ geofence, then `POST /api/attendance/clock`; history from `/api/attendance/me`. 
 - Real-hardware testing of the SecuGen driver and the ZKTeco receiver; the DigitalPersona helper program; Futronic driver.
 - Refresh tokens, password reset, email/SMS notifications.
 - Shifts per employee, leave management, offline queue in the mobile app.
-- Automated tests (Vitest + Supertest).
 
 ## Vercel + Render quick reference
 
@@ -168,8 +167,16 @@ To include the tests that call the real API, give them a throw-away database. It
 Covers tool permissions by role, invalid input, operator injection, secrets never leaving a tool, confirmation gating (expired, reused,
 wrong user, wrong workplace, tampered), the agent loop and step limit, auditor issue detection and report grouping. They run without a database.
 
-Not covered yet, and worth adding against a test database (FerretDB works): keeping one workplace's data away from another. This is enforced
-by every query filtering on the signed-in user's workplace, but no automated test proves it. Also untested: HTTP routes and live model calls.
+With a database they also call the real API: every route as a visitor and as every role (`tests/integration/access.test.js`, which fails if a new
+route is not on its list), every address that takes a record ID with another workplace's records, and the everyday jobs from sign-up to export.
+
+```bash
+npm run lint            # code check
+npm run test:web        # public pages, noindex rules and the web security policy
+npm run test:browser    # opens every page of the built site in Chromium, adds a test fingerprint and clocks in
+```
+`test:browser` needs `TEST_MONGODB_URI`, a build made with `VITE_API_URL=https://clockam.onrender.com/api`, and `npx playwright install chromium` once.
+It never contacts the live API. Not covered: live model calls, real scanners and real phones.
 
 ### Known limits
 - Answers appear one step at a time, not word by word.
@@ -253,7 +260,9 @@ Prices are not in the code. A platform admin (a user ID in `PLATFORM_ADMIN_USER_
 
 ## Checks and security log
 
-- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: API, web and bridge tests, the web build, a dependency check (`npm audit`, high or critical problems fail it) and a secret scan (`scripts/secret-scan.mjs`). Dependabot opens weekly update pull requests. Run the secret scan locally with `npm run check:secrets`.
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: lint, API, web and bridge tests, the web build, a browser check, dependency checks (`npm audit`, high or critical problems fail it) and two secret scans (`scripts/secret-scan.mjs` on the files, gitleaks on the whole history). `codeql.yml` runs GitHub's code scanner. Dependabot opens weekly update pull requests. Run the secret scan locally with `npm run check:secrets`.
+- **Web security policy**: `apps/web/vercel.json` tells browsers to run scripts only from the site itself and to talk only to the API and a scanner bridge on the same PC. **If the API address changes, or a kiosk uses a bridge on another PC, add that address to `connect-src` there**, or the browser will block it.
+- **Server logs**: one JSON line per request with the time, method, route pattern, status and how long it took. No names, emails, IDs, search words or addresses. Every answer carries an `X-Request-Id`, and an unexpected error shows the same value as `requestId`, so search the Render logs for it. Use `log` from `src/utils/logger.js`; lint refuses `console` in the API.
 - **Access-control tests** (`apps/api/tests/accessControl.test.js`) read the route files and fail if any route can be reached without signing in unless it is on a written public list, if an admin area loses its role check, if a public route has no rate limit, or if a lookup by URL id is not limited to the caller's workplace. Adding a public route means adding it to the list in that test on purpose.
 - **Sign-in is rate limited**: 15 failed attempts per 15 minutes per address (successful sign-ins do not count), and 10 new workplaces per hour per address. Each account also pauses after 10 wrong passwords in 15 minutes, from any address, for up to 15 minutes. The sign-in page never says an account is paused. A password reset ends the pause.
 - **General limit**: 600 API calls per 15 minutes for each signed-in person, or for each address when nobody is signed in. Student set-up and class marking have their own limits (marking: 2,000 a minute per address and 20 a minute per student), so a whole class can share the campus Wi-Fi.

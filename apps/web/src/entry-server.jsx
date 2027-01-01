@@ -1,6 +1,6 @@
 // Used only at build time by scripts/prerender.js to turn the public pages into HTML.
 import { renderToString } from 'react-dom/server';
-import { StaticRouter } from 'react-router-dom/server';
+import { StaticRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './auth.jsx';
 

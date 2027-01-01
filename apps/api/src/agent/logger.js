@@ -1,4 +1,5 @@
 import { clip } from '../utils/guards.js';
+import { log } from '../utils/logger.js';
 
 // Logging must never break a request.
 export async function logToolCall({ ctx, tool, input, status, error }) {
@@ -13,6 +14,6 @@ export async function logToolCall({ ctx, tool, input, status, error }) {
       error,
     });
   } catch (e) {
-    console.error('agentlog write failed:', e.message);
+    log.error('assistant log write failed', { err: e });
   }
 }

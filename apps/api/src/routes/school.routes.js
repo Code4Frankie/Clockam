@@ -32,7 +32,7 @@ import { orgIsSuspended, SUSPENDED_MESSAGE } from '../utils/suspension.js';
 import { courseScope, sessionScope } from '../utils/scope.js';
 import { currentCode, codeValid, newSessionSecret } from '../utils/classCode.js';
 import {
-  importSchema, matricSchema, normalizeMatric, placeholderEmail, newEnrolCode, hashEnrolCode,
+  importSchema, matricSchema, placeholderEmail, newEnrolCode, hashEnrolCode,
   dedupeStudents, MAX_ENROL_FAILURES,
 } from '../utils/students.js';
 

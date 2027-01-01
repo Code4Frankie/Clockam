@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # These only work when they are updated together, so they arrive in one pull request.
+    groups:
+      react:
+        patterns: ['react', 'react-dom', 'react-router', 'react-router-dom', '@types/react*']
+      passkeys:
+        patterns: ['@simplewebauthn/*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
